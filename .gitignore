@@ -4,3 +4,5 @@ __pycache__/
 .vscode/
 .databrickscfg
 AWS to Databricks Project.ipynb
+.databricks
+databricks.yml
