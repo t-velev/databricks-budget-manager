@@ -14,7 +14,8 @@
         "charliermarsh.ruff",
         "mtxr.sqltools",
         "renesaarsoo.sql-formatter-vsc",
-        "samuelcolvin.jinjahtml"
+        "samuelcolvin.jinjahtml",
+        "ms-toolsai.jupyter"
       ]
     }
   },

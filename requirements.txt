@@ -4,4 +4,5 @@ sqlalchemy
 psycopg2-binary
 pendulum
 pre-commit
-databricks-connect
+databricks-connect==18.1.*
+ipykernel

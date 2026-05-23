@@ -1,4 +1,5 @@
 __pycache__/
+__builtins__.pyi
 *.pyc
 .env
 .vscode/
