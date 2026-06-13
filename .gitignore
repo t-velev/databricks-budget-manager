@@ -4,6 +4,6 @@ __builtins__.pyi
 .env
 .vscode/
 .databrickscfg
-AWS to Databricks Project.ipynb
 .databricks
 databricks.yml
+*.ipynb
