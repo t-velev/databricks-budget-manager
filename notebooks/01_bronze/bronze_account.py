@@ -14,28 +14,27 @@
 # ### Connect to cloud cluster
 
 # %%
-from databricks.connect import DatabricksSession
+from src.core import cluster_connect
 
-# Initialize the connection to the cloud cluster
-spark = DatabricksSession.builder.getOrCreate()
-
-# Set spark session to UTC timezone
-spark.conf.set('spark.sql.session.timeZone', 'UTC')
-
-print("Spark session successfully connected to the cloud cluster!")
+spark = cluster_connect()
 
 # %% [markdown]
 # ### Extract ACCOUNT data from S3 and insert it into bronze table
 
 # %%
+# To automatically detect changes in src modules and re-import the updated functions
+# Should be commented out or fully stripped away when transition from dev to prod
+# %load_ext autoreload
+# %autoreload 2
+
+from src.core import load_s3_to_bronze
 from pyspark.sql.types import StructType, StructField, StringType, TimestampType, BooleanType
-import pyspark.sql.functions as sf
+import os
 
-s3_account_root = "s3://aws-budget-manager-datalake-089029531899/raw_notion/account/"
-checkpoint_path = "s3://aws-budget-manager-datalake-089029531899/_checkpoint/account/"
-databricks_table = 'databricks_budget_manager.bronze.account'
+table_name = 'account'
+aws_acc = os.getenv('AWS_ACC_NUMBER')
 
-# Set the schema
+# Set the schema of the table
 account_schema = StructType([
     StructField('id', StringType(), True),
     StructField('title', StringType(), True),
@@ -45,22 +44,8 @@ account_schema = StructType([
     StructField('load_date', TimestampType(), True)
 ])
 
-# Use Auto Loader to extract and load only new data
-(spark.readStream
-  .format("cloudFiles")
-  .option("cloudFiles.format", "csv")
-  .option("header", "true")
-  .option("cloudFiles.schemaLocation", checkpoint_path)
-  .schema(account_schema)
-  .load(s3_account_root)
-  .withColumn('ntn_extract_date', sf.to_utc_timestamp(
-      sf.to_timestamp(sf.col('_metadata.file_name').substr(1,14), format='yyyyMMddHHmmss'),
-      'Europe/Sofia'
-      ))
-  .writeStream
-  .option("checkpointLocation", checkpoint_path)
-  .trigger(availableNow=True)
-  .toTable(databricks_table))
+# Extract the data from S3 and load it to Databricks bronze layer
+load_s3_to_bronze(account_schema, table_name, aws_acc, spark)
 
 # %% [markdown]
 # ### Check the delta table
