@@ -5,3 +5,18 @@ skip-string-normalization = true
 [tool.jupytext]
 notebook_metadata_filter = "-kernelspec,-jupytext.text_representation.jupytext_version"
 cell_metadata_filter = "-all"
+
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "budget-manager-core"
+version = "1.0"
+description = "Core utilities for the Budget Manager Databricks project"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]

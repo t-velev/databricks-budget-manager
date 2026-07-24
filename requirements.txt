@@ -8,3 +8,4 @@ databricks-connect==18.1.*
 ipykernel
 nbstripout  # Cleans notebooks metadata and output, so git doesn't detect them as changes.
 jupytext
+build
