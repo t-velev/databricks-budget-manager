@@ -7,3 +7,8 @@ __builtins__.pyi
 .databricks
 databricks.yml
 *.ipynb
+
+# Build and distribution artifacts
+dist/
+build/
+*.egg-info/
