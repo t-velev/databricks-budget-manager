@@ -8,15 +8,9 @@ def load_s3_to_bronze(table_schema, table_name, aws_acc, spark):
     s3_root_folder = f's3://aws-budget-manager-datalake-{aws_acc}/raw_notion/{table_name}/'
     databricks_table = f'databricks_budget_manager.bronze.{table_name}'
 
-    # Create the target bronze table
-    dp.create_streaming_table(databricks_table, comment=f"Raw data ingested from S3 for the {table_name} table")
-
-    # Create an Append Flow to ingest the raw data into the bronze table
-    @dp.append_flow(
-    target = databricks_table,
-    name = table_name
-    )
-    def account_bronze_ingest_flow():
+    # Create the target bronze table and load the raw data from S3 into it
+    @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the {table_name} table")
+    def s3_to_bronze():
         return (
             spark.readStream
                 .format("cloudFiles")
