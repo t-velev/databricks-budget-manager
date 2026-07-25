@@ -15,7 +15,8 @@
         "mtxr.sqltools",
         "renesaarsoo.sql-formatter-vsc",
         "samuelcolvin.jinjahtml",
-        "ms-toolsai.jupyter"
+        "ms-toolsai.jupyter",
+        "caenrigen.jupytext-sync"
       ]
     }
   },
