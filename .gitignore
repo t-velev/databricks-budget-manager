@@ -6,6 +6,7 @@ __builtins__.pyi
 .databrickscfg
 .databricks
 databricks.yml
+*.local.yml
 *.ipynb
 
 # Build and distribution artifacts
