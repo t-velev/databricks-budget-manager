@@ -1,6 +1,7 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
 
+
 def load_s3_to_bronze(table_schema, table_name, aws_acc, spark):
     """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks bronze table"""
 
@@ -23,3 +24,37 @@ def load_s3_to_bronze(table_schema, table_name, aws_acc, spark):
                     'Europe/Sofia'
                     ))
         )
+
+
+def check_expectations(notion_table_name, bronze_table_name, silver_table_name, expectations, timestamp_cols, spark):
+    """
+    Check the expectations for the given table and create quarantine rules for records that do not meet the expectations.
+    The quarantined records will be stored in a separate quarantine table.
+    """
+
+    # Join all expectations with AND operator and negate the result to create quarantine rules
+    quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
+
+    # Create temporary table flagging quarantined records based on the defined expectations
+    @dp.table(
+        name=f'{notion_table_name}_check_expectations',
+        temporary=True,
+        partition_cols=["is_quarantined"],
+    )
+    @dp.expect_all(expectations)
+    def account_data_quarantine():
+        return (
+            spark.readStream.table(bronze_table_name)
+                            .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
+                            .withColumn("is_quarantined", sf.expr(quarantine_rules))
+        )
+
+    # Create the target silver table and load the bronze data into it
+    @dp.table(name=silver_table_name, comment=f"Data ingested for {notion_table_name} table from bronze layer.")
+    def account_silver_flow():
+        return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = false')
+
+    # Create the quarantine table and load the quarantined data into it
+    @dp.table(name=f'{silver_table_name}_quarantine', comment=f"Quarantined data for {notion_table_name} table from bronze layer.")
+    def account_quarantine_flow():
+        return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = true')

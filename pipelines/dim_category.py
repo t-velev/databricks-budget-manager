@@ -1,7 +1,7 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
 from pyspark.sql.types import StructType, StructField, StringType, TimestampType, BooleanType
-from src.core import load_s3_to_bronze
+from src.core import load_s3_to_bronze, check_expectations
 
 ### ==================================
 ### BRONZE LAYER
@@ -10,10 +10,10 @@ from src.core import load_s3_to_bronze
 aws_acc = spark.conf.get("AWS_ACC_NUMBER")
 catalog = spark.conf.get("CATALOG_NAME")
 
-table_name = 'category'
-bronze_table_name = f'{catalog}.bronze.{table_name}'
-silver_table_name = f'{catalog}.silver.{table_name}'
-gold_table_name = f'{catalog}.gold.dim_{table_name}'
+notion_table_name = 'category'
+bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
+silver_table_name = f'{catalog}.silver.{notion_table_name}'
+gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
 # Set the schema of the table
 category_schema = StructType([
@@ -27,7 +27,7 @@ category_schema = StructType([
 ])
 
 # Extract the data from S3 and load it to Databricks bronze layer
-load_s3_to_bronze(category_schema, table_name, aws_acc, spark)
+load_s3_to_bronze(category_schema, notion_table_name, aws_acc, spark)
 
 ### ==================================
 ### SILVER LAYER
@@ -49,32 +49,7 @@ expectations = {
     'type_is_valid': "type IN ('Приход', 'Разход')"
 }
 
-# Join all expectations with AND operator and negate the result to create quarantine rules
-quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
-
-# Create temporary table flagging quarantined records based on the defined expectations
-@dp.table(
-  name='category_check_expectations',
-  temporary=True,
-  partition_cols=["is_quarantined"],
-)
-@dp.expect_all(expectations)
-def category_data_quarantine():
-  return (
-    spark.readStream.table(bronze_table_name)
-                    .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
-                    .withColumn("is_quarantined", sf.expr(quarantine_rules))
-  )
-
-# Create the target silver table and load the bronze data into it
-@dp.table(name=silver_table_name, comment=f"Data ingested for {table_name} table from bronze layer.")
-def category_silver_flow():
-    return spark.readStream.table('category_check_expectations').filter('is_quarantined = false')
-
-# Create the quarantine table and load the quarantined data into it
-@dp.table(name=f'{silver_table_name}_quarantine', comment=f"Quarantined data for {table_name} table from bronze layer.")
-def category_quarantine_flow():
-    return spark.readStream.table('category_check_expectations').filter('is_quarantined = true')
+check_expectations(notion_table_name, bronze_table_name, silver_table_name, expectations, timestamp_cols, spark)
 
 ### ==================================
 ### GOLD LAYER
