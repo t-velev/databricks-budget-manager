@@ -41,6 +41,7 @@ expectations = {
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
     'load_date_not_null': 'load_date IS NOT NULL',
     'ntn_extract_date_not_null': 'ntn_extract_date IS NOT NULL',
+    'title_is_valid': "title IN ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')"
 }
 
 check_expectations(notion_table_name, bronze_table_name, silver_table_name, expectations, timestamp_cols, spark)
