@@ -20,8 +20,9 @@ import pyspark.sql.functions as sf
 table_name = 'account'
 
 # Set data paths
-bronze_table_name = f'databricks_budget_manager.bronze.{table_name}'
-silver_table_name = f'databricks_budget_manager.silver.{table_name}'
+catalog = spark.conf.get("CATALOG_NAME")
+bronze_table_name = f'{catalog}.bronze.{table_name}'
+silver_table_name = f'{catalog}.silver.{table_name}'
 
 # List of timestamp columns to be standardized
 timestamp_cols = ['created_time', 'last_edited_time', 'load_date', 'ntn_extract_date']
@@ -50,6 +51,7 @@ quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
 def account_data_quarantine():
   return (
     spark.readStream.table(bronze_table_name)
+                    .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
                     .withColumn("is_quarantined", sf.expr(quarantine_rules))
   )
 
@@ -58,7 +60,6 @@ def account_data_quarantine():
 def account_silver_flow():
     return (spark.readStream.table('account_check_expectations')
                             .filter('is_quarantined = false')
-                            .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
                             )
 
 # Create the quarantine table and load the quarantined data into it
@@ -66,5 +67,4 @@ def account_silver_flow():
 def account_quarantine_flow():
     return (spark.readStream.table('account_check_expectations')
                             .filter('is_quarantined = true')
-                            .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
                             )
