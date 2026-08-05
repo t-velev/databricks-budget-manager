@@ -1,6 +1,4 @@
-import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
-from pyspark.sql.types import StructType, StructField, StringType, TimestampType, BooleanType
 from src.core import load_s3_to_bronze, check_expectations
 
 ### ==================================
@@ -15,17 +13,17 @@ bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
-# Set the schema of the table
-year_schema = StructType([
-    StructField('id', StringType(), True),
-    StructField('title', StringType(), True),
-    StructField('created_time', TimestampType(), True),
-    StructField('last_edited_time', TimestampType(), True),
-    StructField('load_date', TimestampType(), True)
-])
+# Set the schema of the bronze table
+bronze_year_schema = """
+    id                STRING,
+    title             STRING,
+    created_time      TIMESTAMP,
+    last_edited_time  TIMESTAMP,
+    load_date         TIMESTAMP
+"""
 
 # Extract the data from S3 and load it to Databricks bronze layer
-load_s3_to_bronze(year_schema, notion_table_name, aws_acc, spark)
+load_s3_to_bronze(bronze_year_schema, notion_table_name, aws_acc, spark)
 
 ### ==================================
 ### SILVER LAYER
@@ -49,7 +47,19 @@ check_expectations(notion_table_name, bronze_table_name, silver_table_name, expe
 ### GOLD LAYER
 ### ==================================
 
-dp.create_streaming_table(name=gold_table_name)
+# Set the schema of the gold table
+gold_year_schema = f"""
+    {notion_table_name}_dk  BIGINT GENERATED ALWAYS AS IDENTITY,
+    id                      STRING,
+    title                   STRING,
+    created_time            TIMESTAMP,
+    last_edited_time        TIMESTAMP,
+    load_date               TIMESTAMP,
+    ntn_extract_date        TIMESTAMP,
+    __START_AT              TIMESTAMP,
+    __END_AT                TIMESTAMP
+"""
+dp.create_streaming_table(name=gold_table_name, schema=gold_year_schema)
 
 dp.create_auto_cdc_flow(
   target = gold_table_name,

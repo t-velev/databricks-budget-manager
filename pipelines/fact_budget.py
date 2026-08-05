@@ -1,6 +1,4 @@
-import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
-from pyspark.sql.types import StructType, StructField, StringType, TimestampType, BooleanType, DateType, FloatType
 from src.core import load_s3_to_bronze, check_expectations
 
 ### ==================================
@@ -15,23 +13,23 @@ bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.fact_{notion_table_name}'
 
-# Set the schema of the table
-budget_schema = StructType([
-    StructField('id', StringType(), True),
-    StructField('title', StringType(), True),
-    StructField('period_end', DateType(), True),
-    StructField('budget_amount', FloatType(), True),
-    StructField('year_id', StringType(), True),
-    StructField('month_id', StringType(), True),
-    StructField('subcategory_id', StringType(), True),
-    StructField('is_archived', BooleanType(), True),
-    StructField('created_time', TimestampType(), True),
-    StructField('last_edited_time', TimestampType(), True),
-    StructField('load_date', TimestampType(), True)
-])
+# Set the schema of the bronze table
+bronze_budget_schema = """
+    id                STRING,
+    title             STRING,
+    period_end        DATE,
+    budget_amount     FLOAT,
+    year_id           STRING,
+    month_id          STRING,
+    subcategory_id    STRING,
+    is_archived       BOOLEAN,
+    created_time      TIMESTAMP,
+    last_edited_time  TIMESTAMP,
+    load_date         TIMESTAMP
+"""
 
 # Extract the data from S3 and load it to Databricks bronze layer
-load_s3_to_bronze(budget_schema, notion_table_name, aws_acc, spark)
+load_s3_to_bronze(bronze_budget_schema, notion_table_name, aws_acc, spark)
 
 ### ==================================
 ### SILVER LAYER
@@ -58,7 +56,25 @@ check_expectations(notion_table_name, bronze_table_name, silver_table_name, expe
 ### GOLD LAYER
 ### ==================================
 
-dp.create_streaming_table(name=gold_table_name)
+# Set the schema of the gold table
+gold_budget_schema = f"""
+    id                      STRING,
+    title                   STRING,
+    period_end              DATE,
+    budget_amount           FLOAT,
+    year_id                 STRING,
+    month_id                STRING,
+    subcategory_id          STRING,
+    is_archived             BOOLEAN,
+    created_time            TIMESTAMP,
+    last_edited_time        TIMESTAMP,
+    load_date               TIMESTAMP,
+    ntn_extract_date        TIMESTAMP,
+    __START_AT              TIMESTAMP,
+    __END_AT                TIMESTAMP
+"""
+
+dp.create_streaming_table(name=gold_table_name, schema=gold_budget_schema)
 
 dp.create_auto_cdc_flow(
   target = gold_table_name,
