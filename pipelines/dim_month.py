@@ -67,7 +67,7 @@ dp.create_auto_cdc_flow(
   target = gold_table_name,
   source = silver_table_name,
   keys = ['id'],
-  sequence_by = 'load_date',
+  sequence_by = 'last_edited_time',
   except_column_list = ['is_quarantined'],
   track_history_except_column_list = ['id', 'load_date', 'ntn_extract_date', 'created_time', 'last_edited_time'],
   stored_as_scd_type = '2',
