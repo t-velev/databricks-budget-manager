@@ -1,3 +1,4 @@
+import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
 from src.core import load_s3_to_bronze, check_expectations
 
@@ -56,41 +57,116 @@ expectations = {
     'is_template_is_boolean': 'is_template IN (true, false)'
 }
 
-check_expectations(notion_table_name, bronze_table_name, silver_table_name, expectations, timestamp_cols, spark)
+# Join all expectations with AND operator and negate the result to create quarantine rules
+quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
+
+# Read bronze stream, perform joins/transformations, and flag quarantined records
+@dp.table(
+    name=f"{notion_table_name}_check_expectations",
+    comment=f"Expectation check staging for {notion_table_name}."
+)
+def transaction_expectations_staging():
+    transaction_stream = dp.read_stream(bronze_table_name).alias('transaction')
+    subcategory_static = dp.read(f"{catalog}.bronze.subcategory").alias('subcategory')
+
+    return (
+        transaction_stream.join(
+            subcategory_static,
+            how="left",
+            on=sf.col('transaction.subcategory_id') == sf.col('subcategory.id')
+        )
+        .select(
+            sf.col('transaction.*'),
+            sf.col('subcategory.category_id').alias('category_id'),
+            sf.col('subcategory.account_id').alias('account_id')
+        )
+        .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
+        .withColumn("is_quarantined", sf.expr(quarantine_rules))
+    )
+
+# Load valid records into Silver
+@dp.table(
+    name=silver_table_name,
+    comment=f"Data ingested for {notion_table_name} table from bronze layer."
+)
+def transaction_silver_clean_flow():
+    return dp.read_stream(f"{notion_table_name}_check_expectations").filter('is_quarantined = false')
+
+# Load quarantined records into Silver Quarantine
+@dp.table(
+    name=f'{silver_table_name}_quarantine',
+    comment=f"Quarantined data for {notion_table_name} table from bronze layer."
+)
+def transaction_quarantine_flow():
+    return dp.read_stream(f"{notion_table_name}_check_expectations").filter('is_quarantined = true')
+
 
 ### ==================================
 ### GOLD LAYER
 ### ==================================
 
-# Set the schema of the gold table
-gold_transaction_schema = f"""
-    id                      STRING,
-    title                   STRING,
-    type                    STRING,
-    date                    DATE,
-    amount                  FLOAT,
-    status                  STRING,
-    note                    STRING,
-    year_id                 STRING,
-    month_id                STRING,
-    subcategory_id          STRING,
-    is_template             BOOLEAN,
-    created_time            TIMESTAMP,
-    last_edited_time        TIMESTAMP,
-    load_date               TIMESTAMP
-    ntn_extract_date        TIMESTAMP,
-    __START_AT              TIMESTAMP,
-    __END_AT                TIMESTAMP
-"""
-
-dp.create_streaming_table(name=gold_table_name)
-
-dp.create_auto_cdc_flow(
-  target = gold_table_name,
-  source = silver_table_name,
-  keys = ['id'],
-  sequence_by = 'load_date',
-  except_column_list = ['is_quarantined'],
-  track_history_except_column_list = ['id', 'load_date', 'ntn_extract_date', 'created_time', 'last_edited_time'],
-  stored_as_scd_type = '2',
+@dp.table(
+    name=gold_table_name,
+    comment=f"Data ingested for {notion_table_name} table from gold layer."
 )
+def transaction_gold_flow():
+
+    # Read the clean silver fact stream
+    transaction_stream = dp.read_stream(silver_table_name).alias('transaction_silver')
+
+    # Read the dimensions statically (snapshot per micro-batch)
+    dim_subcategory = dp.read(f'{catalog}.gold.dim_subcategory').alias('dim_subcategory')
+    dim_category = dp.read(f'{catalog}.gold.dim_category').alias('dim_category')
+    dim_year = dp.read(f'{catalog}.gold.dim_year').alias('dim_year')
+    dim_month = dp.read(f'{catalog}.gold.dim_month').alias('dim_month')
+    dim_account = dp.read(f'{catalog}.gold.dim_account').alias('dim_account')
+
+    # Perform the Temporal Joins for DK extraction
+    fact_df = (
+        transaction_stream \
+        .join(dim_subcategory,
+              how='left',
+              on= (sf.col('transaction_silver.subcategory_id') == sf.col('dim_subcategory.id')) &
+                  (sf.col('dim_subcategory.__START_AT')        <= sf.col('transaction_silver.date')) &
+                  (sf.col('dim_subcategory.__END_AT').isNull() | (sf.col('dim_subcategory.__END_AT') > sf.col('transaction_silver.date')))) \
+        .join(dim_category,
+              how='left',
+              on= (sf.col('transaction_silver.category_id') == sf.col('dim_category.id')) &
+                  (sf.col('dim_category.__START_AT')        <= sf.col('transaction_silver.date')) &
+                  (sf.col('dim_category.__END_AT').isNull() | (sf.col('dim_category.__END_AT') > sf.col('transaction_silver.date')))) \
+        .join(dim_year,
+              how='left',
+              on= (sf.col('transaction_silver.year_id') == sf.col('dim_year.id')) &
+                  (sf.col('dim_year.__START_AT')        <= sf.col('transaction_silver.date')) &
+                  (sf.col('dim_year.__END_AT').isNull() | (sf.col('dim_year.__END_AT') > sf.col('transaction_silver.date')))) \
+        .join(dim_month,
+              how='left',
+              on= (sf.col('transaction_silver.month_id') == sf.col('dim_month.id')) &
+                  (sf.col('dim_month.__START_AT')        <= sf.col('transaction_silver.date')) &
+                  (sf.col('dim_month.__END_AT').isNull() | (sf.col('dim_month.__END_AT') > sf.col('transaction_silver.date')))) \
+        .join(dim_account,
+              how='left',
+              on= (sf.col('transaction_silver.account_id') == sf.col('dim_account.id')) &
+                  (sf.col('dim_account.__START_AT')        <= sf.col('transaction_silver.date')) &
+                  (sf.col('dim_account.__END_AT').isNull() | (sf.col('dim_account.__END_AT') > sf.col('transaction_silver.date'))))
+    )
+
+    return fact_df.select(
+        'transaction_silver.id'               ,
+        'transaction_silver.title'            ,
+        'transaction_silver.type'             ,
+        'transaction_silver.date'             ,
+        'transaction_silver.amount'           ,
+        'transaction_silver.status'           ,
+        'transaction_silver.note'             ,
+        'dim_year.year_dk'                    ,
+        'dim_month.month_dk'                  ,
+        'dim_category.category_dk'            ,
+        'dim_subcategory.subcategory_dk'      ,
+        'dim_account.account_dk'              ,
+        'transaction_silver.is_template'      ,
+        'transaction_silver.created_time'     ,
+        'transaction_silver.last_edited_time' ,
+        'transaction_silver.load_date'        ,
+        'transaction_silver.ntn_extract_date'
+    )
