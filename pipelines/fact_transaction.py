@@ -63,6 +63,7 @@ quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
 # Read bronze stream, perform joins/transformations, and flag quarantined records
 @dp.table(
     name=f"{notion_table_name}_check_expectations",
+    temporary = True,
     comment=f"Expectation check staging for {notion_table_name}."
 )
 def transaction_expectations_staging():
