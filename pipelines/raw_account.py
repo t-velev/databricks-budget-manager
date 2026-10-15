@@ -1,0 +1,103 @@
+import pendulum
+from src.ntn_utils import run_full_extraction_pipeline
+from src.cli_parser import get_pipeline_args
+
+args = get_pipeline_args()
+
+### ===============================================
+### NOTION related variables
+### ===============================================
+
+notion_table_name = 'account'
+account_db_id = args.notion_db_id_account
+subcategory_db_id = args.notion_db_id_subcategory
+transaction_db_id = args.notion_db_id_transaction
+
+# A list of notion db columns to be filtered. Empty list filters nothing.
+new_data_filter = ['Name', 'Архивирай']
+
+# A list of notion db column names to be filtered. Empty list filters nothing.
+id_cols_filter = ['Name']
+
+### ===============================================
+### DATABRICKS related variables
+### ===============================================
+
+catalog = args.catalog_name
+bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
+silver_table_name = f'{catalog}.silver.{notion_table_name}'
+gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
+
+job_start_time = args.job_start_time
+
+### ===============================================
+### Function definitions
+### ===============================================
+
+def map_all_data(item):
+    """
+    Parses a single raw JSON record from the Notion API into a flattened dictionary.
+
+    Extracts specific properties (e.g., id, title, timestamps) and dynamically appends
+    a current UTC 'load_date' evaluated at the exact moment of loop execution.
+
+    Args:
+        item (dict): A single record (row) payload returned by the Notion API.
+
+    Returns:
+        dict: A flattened dictionary perfectly mapped to the target raw database schema.
+    """
+
+    all_data_mapping = {
+        'id':                item['id']                                                                                            ,
+        'title':             item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
+        'is_archived':       item['properties']['Архивирай']['checkbox']                                                           ,
+        'created_time':      item['created_time']                                                                                  ,
+        'last_edited_time':  item['last_edited_time']                                                                              ,
+        'load_date':         pendulum.now('UTC')
+        }
+
+    return all_data_mapping
+
+
+def map_filtered_data(item):
+    """
+    Parses a 'skinny' JSON record from the Notion API for the hard-delete audit process.
+
+    Extracts only the essential fields (id, title) required to verify which
+    records currently exist in the source system without pulling heavy payloads.
+
+    Args:
+        item (dict): A single record (row) payload returned by the Notion API.
+
+    Returns:
+        dict: A flattened dictionary mapped for the notion_ids_audit table.
+    """
+
+    filtered_data_mapping = {
+        'id':          item['id']                                                                                            ,
+        'title':       item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
+        'source_name': notion_table_name
+        }
+
+    return filtered_data_mapping
+
+
+### ===============================================
+### Call the main extract function in ntn_utils.py
+### ===============================================
+
+run_full_extraction_pipeline(
+    spark,
+    notion_table_name,
+    account_db_id,
+    subcategory_db_id,
+    transaction_db_id,
+    catalog,
+    job_start_time,
+    bronze_table_name,
+    map_all_data,
+    map_filtered_data,
+    new_data_filter,
+    id_cols_filter,
+)
