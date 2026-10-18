@@ -4,7 +4,10 @@ import time
 import pendulum
 import pandas as pd
 from datetime import datetime
+import pyspark.sql.functions as sf
+from pyspark import pipelines as dp
 from databricks.sdk.runtime import dbutils
+from pyspark.errors import PySparkException
 
 
 def get_data(db_id: str, subcategory_db_id: str, transaction_db_id: str, last_load_date: datetime, filter_cols: list) -> list[dict]:
@@ -166,19 +169,32 @@ def get_last_load_date(bronze_table_name, spark) -> datetime:
         datetime: The date and the time when the last data load was done.
     """
 
-    # Get the last load date from the database
-    query = f'select max(load_date) from {bronze_table_name}'
+    # Initialize query_error to avoid NameErrors
+    query_error = None
+
+    # Get the last load date from the bronze table
+    query = f"select max(load_date) from {bronze_table_name}"
 
     try:
         df = spark.sql(query)
+        rows = df.collect()
+        # Ensure rows exist before extracting
+        last_load_date = rows[0][0] if rows else None
 
-    except (pd.errors.DatabaseError) as e:
-        print(f'Error: Could not query {bronze_table_name}. Details: {e}')
+    except PySparkException as e:
+        query_error = e
+        if e.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
+            print(f"Warning: Table {bronze_table_name} does not exist yet. Setting last_load_date to None for INITIAL load.")
+            last_load_date = None
+        else:
+            print(f"PySpark error querying {bronze_table_name}. Details: {e}")
+            raise
+
+    except Exception as e:
+        print(f"An unexpected error occurred: {e}")
         raise
 
-    last_load_date = df.collect()[0][0]
-
-    return last_load_date
+    return last_load_date, query_error
 
 
 def load_to_volume(df: pd.DataFrame, catalog: str, schema: str, volume_name: str, file_path: str) -> None:
@@ -224,6 +240,74 @@ def load_to_volume(df: pd.DataFrame, catalog: str, schema: str, volume_name: str
         raise
 
 
+def get_deleted_records(spark, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Get records that have been deleted from the notion table.
+    """
+
+    bronze_table = f"databricks_budget_manager.bronze.{notion_table_name}"
+    notion_del_table = "databricks_budget_manager.bronze.notion_deleted"
+
+    if spark.catalog.tableExists(bronze_table):
+
+        # Convert pandas df to spark df to be able to create temp view
+        # and avoid using spark df to write to S3 in a structure I don't want.
+        spark_df = spark.createDataFrame(filtered_df)
+
+        try:
+            spark_df.createOrReplaceTempView('current_ids')
+
+            # Query the notion_deleted table only if it exists (there were flagged records in previous runs)
+            if spark.catalog.tableExists(notion_del_table):
+                del_flagged_sql = f"""
+                    select d.id, max(d.load_date) as last_delete_date
+                    from   {notion_del_table} d
+                    where  d.table_name = '{notion_table_name}'
+                    group  by d.id
+                """
+            else:  # nothing has ever been flagged
+                del_flagged_sql = """
+                    select cast(null as string) as id, cast(null as timestamp) as last_delete_date
+                    where  1 = 0
+                """
+
+            # Construct the main query
+            del_query = f"""
+                with
+                    LATEST_BRONZE as ( select t.id, max(t.load_date) as last_load_date
+                                        from  {bronze_table} t
+                                        group by t.id
+                                      ) ,
+
+                    DEL_FLAGGED   as ( {del_flagged_sql} )
+
+                ---------------------------------------------------------------------------------
+                -- MAIN QRY
+                ---------------------------------------------------------------------------------
+                select l.id
+                from   LATEST_BRONZE l
+                where  not exists (select 1 from DEL_FLAGGED f where f.id = l.id and f.last_delete_date >= l.last_load_date)
+                and    not exists (select 1 from CURRENT_IDS c where c.id = l.id and c.source_name = '{notion_table_name}')
+            """
+
+            deleted_records_spark = spark.sql(del_query)
+
+        except PySparkException as e:
+            print(f"PySpark error while quering bronze schema: {e}")
+            raise
+
+        except Exception as e:
+            print(f"An unexpected error occurred while quering bronze schema: {e}")
+            raise
+
+        # Converting the spark df back to pandas df
+        deleted_records_pd = deleted_records_spark.toPandas()
+    else:
+        print(f"Either {notion_del_table} or {bronze_table} does not exist. Skipping deletion check.")
+        deleted_records_pd = pd.DataFrame()  # Return an empty DataFrame if tables don't exist
+
+    return deleted_records_pd
+
 def run_full_extraction_pipeline(
     spark,
     notion_table_name,
@@ -268,7 +352,7 @@ def run_full_extraction_pipeline(
     ### ===============================================
 
     pipeline_start_time = job_start_time
-    print(f"Pipeline start time: {pipeline_start_time}")
+    print(f"Pipeline start time: {pipeline_start_time} UTC")
 
     # If it's an ISO timestamp (contains a 'T'), parse and format it.
     # Otherwise, assume it's already a formatted number.
@@ -278,17 +362,20 @@ def run_full_extraction_pipeline(
         run_id = pipeline_start_time
 
     # Get the last load date from the bronze table
-    last_load_date = get_last_load_date(bronze_table_name, spark)
+    last_load_date, query_error = get_last_load_date(bronze_table_name, spark)
 
     ### DEV: Manually set last_load_date to 1990-01-01 to force a full load for testing
-    last_load_date = pendulum.datetime(1990, 1, 1, tz='UTC')
+    # last_load_date = pendulum.datetime(1990, 1, 1, tz='UTC')
 
     if not last_load_date:
+        if query_error.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
+            print(f'Table {bronze_table_name} does not exist. Setting is_initial_load = True for INITIAL load.')
+        else:
+            print(f'Table {bronze_table_name} is empty. Setting is_initial_load = True for INITIAL load.')
         is_initial_load = True
-        print(f'No previous loads found in {bronze_table_name}. Preparing for full load.')
     else:
         is_initial_load = False
-        print(f'Last load date = {last_load_date} UTC. Preparing for incremental load.')
+        print(f'Last load date = {last_load_date} UTC. Preparing for INCREMENTAL load.')
 
     ### ===============================================
     ### Load new data
@@ -303,7 +390,7 @@ def run_full_extraction_pipeline(
     new_data_list = []
 
     for i, item in enumerate(new_data):
-        new_data_list.append(map_all_data(item))
+        new_data_list.append(map_all_data(item, pipeline_start_time))
 
     # Create pandas dataframe
     new_data_df = pd.DataFrame(new_data_list)
@@ -323,50 +410,79 @@ def run_full_extraction_pipeline(
             catalog=catalog,
             schema='bronze',
             volume_name='aws-notion-raw',
-            file_path=f"{notion_table_name}/{run_id}_{notion_table_name}.csv"
+            file_path=f"raw/{notion_table_name}/{run_id}_{notion_table_name}.csv"
         )
 
         print(f'Loaded {len(new_data_df)} rows into {notion_table_name}/{run_id}_{notion_table_name}.csv')
     else:
         print('No new data to load.')
 
-    ### ===============================================
-    ### Extract and load IDs
-    ### ===============================================
+    ## ===============================================
+    ## Extract and load IDs
+    ## ===============================================
 
-    # # Extracting all the records in the table, but only one column,
-    # # so we can get the id (it's outside of the properties/columns list).
-    # # Then we use the the audit list of IDs to find and delete the missing rows
-    # # in the raw schema's tables.
+    # Extracting all the records in the table, but only one column,
+    # so we can get the id (it's outside of the properties/columns list).
+    # Then we use the the audit list of IDs to find and delete the missing rows
+    # in the raw schema's tables.
 
-    # # Extract ALL data, filtered Name column
-    # filtered_data = get_data(ntn_table_id, last_load_date=None, filter_cols=id_cols_filter)
+    # Extract ALL data, filtered Name column
+    filtered_data = get_data(ntn_table_id, subcategory_db_id, transaction_db_id, last_load_date=None, filter_cols=id_cols_filter)
 
-    # print(f'Extracted {len(filtered_data)} filtered rows from Notion.')
+    print(f'Extracted {len(filtered_data)} filtered rows from Notion.')
 
-    # filtered_data_df = []
+    filtered_data_df = []
 
-    # for i, item in enumerate(filtered_data):
-    #     filtered_data_df.append(map_filtered_data(item))
+    for i, item in enumerate(filtered_data):
+        filtered_data_df.append(map_filtered_data(item, pipeline_start_time))
+
+    # Create pandas dataframe
+    filtered_df = pd.DataFrame(filtered_data_df)
+
+    if not filtered_df.empty:
+
+        load_to_volume(
+            df=filtered_df,
+            catalog=catalog,
+            schema='bronze',
+            volume_name='aws-notion-raw',
+            file_path=f"audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv"
+        )
+
+        print(f'Loaded {len(filtered_df)} rows into audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv')
+    else:
+        print('No new data to load.')
 
 
-    ### ===============================================
-    ### Delete missing data in the source from the target
-    ### ===============================================
+    if not filtered_df.empty:
 
-    # # Create pandas dataframe
-    # filtered_df = pd.DataFrame(filtered_data_df)
+        deleted_records_df = get_deleted_records(spark, notion_table_name, filtered_df)
 
-    # # Call delete function and capture the result
-    # deleted_count = del_missing_data(pg_schema, bronze_table_name, filtered_df, engine)
+        if not deleted_records_df.empty:
+            # Add new columns directly in-place
+            deleted_records_df['table_name'] = notion_table_name
+            deleted_records_df['load_date'] = pipeline_start_time
 
-    # print(f'Deleted {deleted_count} rows from {pg_schema}.{bronze_table_name}!')
+            # Select and reorder the columns
+            deleted_records_df = deleted_records_df[["id", "table_name", "load_date"]]
 
-    # # Write the deleted count to sys_etl_stats table
-    # # upsert_into_stats(engine, deleted_count, run_id, run_date, dag_name, task_name, column='raw_deleted')
+            # Check to ensure that there aren't unusual amount of flagged deletions compared to the live records.
+            # n_live = len(filtered_df)
+            # n_ghosts = len(deleted_records_df)
 
-    # return {
-    #         'statusCode': 200,
-    #         'run_id': run_id,
-    #         'body': f'{bronze_table_name} extraction and load completed successfully!'
-    #     }
+            # if n_ghosts > 5 and n_ghosts > 0.30 * n_live:
+            #     raise RuntimeError(
+            #         f"{notion_table_name}: refusing to flag {n_ghosts} deletions "
+            #         f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
+            #     )
+
+        load_to_volume(
+            df=deleted_records_df,
+            catalog=catalog,
+            schema='bronze',
+            volume_name='aws-notion-raw',
+            file_path=f"deleted/{run_id}_{notion_table_name}_deleted.csv"
+        )
+        print(f'Loaded {len(deleted_records_df)} rows into deleted/{run_id}_{notion_table_name}_deleted.csv')
+    else:
+        print(f"Audit has no IDs for {notion_table_name}. Won't write the {notion_table_name}_deleted.csv to disk to prevent data corruption.")

@@ -34,7 +34,7 @@ job_start_time = args.job_start_time
 ### Function definitions
 ### ===============================================
 
-def map_all_data(item):
+def map_all_data(item, load_date):
     """
     Parses a single raw JSON record from the Notion API into a flattened dictionary.
 
@@ -54,13 +54,13 @@ def map_all_data(item):
         'is_archived':       item['properties']['Архивирай']['checkbox']                                                           ,
         'created_time':      item['created_time']                                                                                  ,
         'last_edited_time':  item['last_edited_time']                                                                              ,
-        'load_date':         pendulum.now('UTC')
+        'load_date':         load_date
         }
 
     return all_data_mapping
 
 
-def map_filtered_data(item):
+def map_filtered_data(item, load_date):
     """
     Parses a 'skinny' JSON record from the Notion API for the hard-delete audit process.
 
@@ -77,7 +77,8 @@ def map_filtered_data(item):
     filtered_data_mapping = {
         'id':          item['id']                                                                                            ,
         'title':       item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
-        'source_name': notion_table_name
+        'source_name': notion_table_name,
+        'load_date':   load_date
         }
 
     return filtered_data_mapping
