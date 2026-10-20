@@ -10,7 +10,8 @@ catalog = spark.conf.get("CATALOG_NAME")
 
 notion_table_name = 'account'
 notion_audit_table_name = f'{notion_table_name}_audit'
-notion_deleted_table_name = f'{notion_table_name}_deleted'
+notion_deleted_table_name = 'notion_deleted'
+
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
@@ -57,47 +58,47 @@ load_s3_deleted_to_bronze(bronze_account_deleted_schema, notion_deleted_table_na
 ### SILVER LAYER
 ### ==================================
 
-# # List of timestamp columns to be standardized
-# timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
+# List of timestamp columns to be standardized
+timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
 
-# expectations = {
-#     'id_not_null': 'id IS NOT NULL',
-#     'title_not_null': 'title IS NOT NULL',
-#     'is_archived_not_null': 'is_archived IS NOT NULL',
-#     'created_time_not_null': 'created_time IS NOT NULL',
-#     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
-#     'load_date_not_null': 'load_date IS NOT NULL',
-#     'is_archived_is_boolean': 'is_archived IN (true, false)',
-# }
+expectations = {
+    'id_not_null': 'id IS NOT NULL',
+    'title_not_null': 'title IS NOT NULL',
+    'is_archived_not_null': 'is_archived IS NOT NULL',
+    'created_time_not_null': 'created_time IS NOT NULL',
+    'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
+    'load_date_not_null': 'load_date IS NOT NULL',
+    'is_archived_is_boolean': 'is_archived IN (true, false)',
+}
 
-# check_expectations(notion_table_name, bronze_table_name, silver_table_name, silver_account_schema, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_name, silver_table_name, silver_account_schema, expectations, timestamp_cols, spark)
 
-# ### ==================================
-# ### GOLD LAYER
-# ### ==================================
+### ==================================
+### GOLD LAYER
+### ==================================
 
-# # Set the schema of the gold table
-# gold_account_schema = f"""
-#     {notion_table_name}_dk  BIGINT GENERATED ALWAYS AS IDENTITY,
-#     id                      STRING,
-#     title                   STRING,
-#     is_archived             BOOLEAN,
-#     created_time            TIMESTAMP,
-#     last_edited_time        TIMESTAMP,
-#     load_date               TIMESTAMP,
-#     __START_AT              TIMESTAMP,
-#     __END_AT                TIMESTAMP
-# """
+# Set the schema of the gold table
+gold_account_schema = f"""
+    {notion_table_name}_dk  BIGINT GENERATED ALWAYS AS IDENTITY,
+    id                      STRING,
+    title                   STRING,
+    is_archived             BOOLEAN,
+    created_time            TIMESTAMP,
+    last_edited_time        TIMESTAMP,
+    load_date               TIMESTAMP,
+    __START_AT              TIMESTAMP,
+    __END_AT                TIMESTAMP
+"""
 
-# dp.create_streaming_table(name=gold_table_name, schema=gold_account_schema)
+dp.create_streaming_table(name=gold_table_name, schema=gold_account_schema)
 
-# dp.create_auto_cdc_flow(
-#   target = gold_table_name,
-#   source = silver_table_name,
-#   keys = ['id'],
-#   sequence_by = 'last_edited_time',
-#   apply_as_deletes = "is_deleted = True",
-#   except_column_list = ['is_deleted'],
-#   track_history_except_column_list = ['id', 'load_date', 'created_time', 'last_edited_time'],
-#   stored_as_scd_type = '2'
-# )
+dp.create_auto_cdc_flow(
+  target = gold_table_name,
+  source = silver_table_name,
+  keys = ['id'],
+  sequence_by = 'last_edited_time',
+  apply_as_deletes = "is_deleted = true",
+  except_column_list = ['is_deleted'],
+  track_history_except_column_list = ['id', 'load_date', 'created_time', 'last_edited_time'],
+  stored_as_scd_type = '2'
+)
