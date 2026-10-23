@@ -1,7 +1,6 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
 
-
 def load_s3_to_bronze(table_schema, table_name, spark):
     """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks bronze table"""
 
@@ -11,45 +10,6 @@ def load_s3_to_bronze(table_schema, table_name, spark):
 
     # Create the target bronze table and load the raw data from S3 into it
     @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the {table_name} table")
-    def s3_to_bronze():
-        return (
-            spark.readStream
-                .format("cloudFiles")
-                .option("cloudFiles.format", "csv")
-                .option("header", "true")
-                .schema(table_schema)
-                .load(s3_raw_file_path)
-        )
-
-
-def load_s3_audit_to_bronze(table_schema, table_name, spark):
-    """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks notion_audit_ids table"""
-
-    # Set data paths
-    s3_raw_file_path = f's3://databricks-budget-manager-notion-raw/audit/{table_name}'
-    databricks_table = f'databricks_budget_manager.bronze.notion_audit_ids'
-
-    # Create the target bronze table and load the raw data from S3 into it
-    @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the notion_audit_ids table")
-    def s3_to_bronze():
-        return (
-            spark.readStream
-                .format("cloudFiles")
-                .option("cloudFiles.format", "csv")
-                .option("header", "true")
-                .schema(table_schema)
-                .load(s3_raw_file_path)
-        )
-
-def load_s3_deleted_to_bronze(table_schema, table_name, spark):
-    """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks notion_deleted table"""
-
-    # Set data paths
-    s3_raw_file_path = f's3://databricks-budget-manager-notion-raw/deleted'
-    databricks_table = f'databricks_budget_manager.bronze.{table_name}'
-
-    # Create the target bronze table and load the raw data from S3 into it
-    @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the notion_deleted table")
     def s3_to_bronze():
         return (
             spark.readStream
@@ -89,12 +49,12 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
     dp.create_streaming_table(name=silver_table_name, schema=silver_table_schema)
 
     # Append HEALTHY and ALIVE records
-    @dp.append_flow(name='append_healthy_alive', target=silver_table_name)
+    @dp.append_flow(name=f'append_healthy_alive_{notion_table_name}', target=silver_table_name)
     def append_healthy():
         return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = false').drop('is_quarantined')
 
     # Append DELETED records
-    @dp.append_flow(name='append_deleted', target=silver_table_name)
+    @dp.append_flow(name=f'append_deleted_{notion_table_name}', target=silver_table_name)
     def append_deleted_records():
         return (spark.readStream.table(notion_deleted_table_name)
                                 .filter(f"table_name = '{notion_table_name}'")

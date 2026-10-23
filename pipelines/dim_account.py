@@ -1,5 +1,5 @@
 from pyspark import pipelines as dp
-from src.core import load_s3_to_bronze, load_s3_audit_to_bronze, load_s3_deleted_to_bronze, check_expectations
+from src.core import load_s3_to_bronze, check_expectations
 
 ### ==================================
 ### BRONZE LAYER
@@ -9,33 +9,19 @@ aws_acc = spark.conf.get("AWS_ACC_NUMBER")
 catalog = spark.conf.get("CATALOG_NAME")
 
 notion_table_name = 'account'
-notion_audit_table_name = f'{notion_table_name}_audit'
 notion_deleted_table_name = 'notion_deleted'
 
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
-# Set the schema of the bronze tables
+# Set the schema of the bronze and silver tables
 bronze_account_schema = """
     id                STRING,
     title             STRING,
     is_archived       BOOLEAN,
     created_time      TIMESTAMP,
     last_edited_time  TIMESTAMP,
-    load_date         TIMESTAMP
-"""
-
-bronze_account_audit_schema = """
-    id                STRING,
-    title             STRING,
-    source_name       STRING,
-    load_date         TIMESTAMP
-"""
-
-bronze_account_deleted_schema = """
-    id                STRING,
-    table_name        STRING,
     load_date         TIMESTAMP
 """
 
@@ -51,8 +37,6 @@ silver_account_schema = """
 
 # Extract the data from S3 and load it to Databricks bronze layer
 load_s3_to_bronze(bronze_account_schema, notion_table_name, spark)
-load_s3_audit_to_bronze(bronze_account_audit_schema, notion_audit_table_name, spark)
-load_s3_deleted_to_bronze(bronze_account_deleted_schema, notion_deleted_table_name, spark)
 
 ### ==================================
 ### SILVER LAYER
@@ -96,7 +80,7 @@ dp.create_auto_cdc_flow(
   target = gold_table_name,
   source = silver_table_name,
   keys = ['id'],
-  sequence_by = 'last_edited_time',
+  sequence_by = 'load_date',
   apply_as_deletes = "is_deleted = true",
   except_column_list = ['is_deleted'],
   track_history_except_column_list = ['id', 'load_date', 'created_time', 'last_edited_time'],
