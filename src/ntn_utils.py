@@ -308,6 +308,150 @@ def get_deleted_records(spark, notion_table_name: str, filtered_df: pd.DataFrame
 
     return deleted_records_pd
 
+
+def get_ntn_revived_ids(spark, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Get records that have been revived in the notion table.
+    """
+
+    bronze_table = f"databricks_budget_manager.bronze.{notion_table_name}"
+    notion_del_table = "databricks_budget_manager.bronze.notion_deleted"
+
+    if spark.catalog.tableExists(bronze_table):
+
+        # Convert pandas df to spark df to be able to create temp view
+        # and avoid using spark df to write to S3 in a structure I don't want.
+        spark_df = spark.createDataFrame(filtered_df)
+
+        try:
+            spark_df.createOrReplaceTempView('current_ids')
+
+            # Query the notion_deleted table only if it exists (there were flagged records in previous runs)
+            if spark.catalog.tableExists(notion_del_table):
+                del_flagged_sql = f"""
+                    select d.id, max(d.load_date) as last_delete_date
+                    from   {notion_del_table} d
+                    where  d.table_name = '{notion_table_name}'
+                    group  by d.id
+                """
+            else:  # nothing has ever been flagged
+                del_flagged_sql = """
+                    select cast(null as string) as id, cast(null as timestamp) as last_delete_date
+                    where  1 = 0
+                """
+
+            # Construct the main query
+            revived_query = f"""
+                with
+                    LATEST_BRONZE as ( select t.id, max(t.load_date) as last_load_date
+                                        from  {bronze_table} t
+                                        group by t.id
+                                      ) ,
+
+                    DEL_FLAGGED   as ( {del_flagged_sql} )
+
+                ---------------------------------------------------------------------------------
+                -- MAIN QRY
+                ---------------------------------------------------------------------------------
+                select l.id
+                from   LATEST_BRONZE l
+                where  exists (select 1 from DEL_FLAGGED f where f.id = l.id and f.last_delete_date >= l.last_load_date)
+                and    exists (select 1 from CURRENT_IDS c where c.id = l.id and c.source_name = '{notion_table_name}')
+            """
+
+            revived_records_spark = spark.sql(revived_query)
+
+        except PySparkException as e:
+            print(f"PySpark error while quering bronze schema: {e}")
+            raise
+
+        except Exception as e:
+            print(f"An unexpected error occurred while quering bronze schema: {e}")
+            raise
+
+        # Converting the spark df back to pandas df
+        revived_records_pd = revived_records_spark.toPandas()
+    else:
+        print(f"Either {notion_del_table} or {bronze_table} does not exist. Skipping revival check.")
+        revived_records_pd = pd.DataFrame()  # Return an empty DataFrame if tables don't exist
+
+    return revived_records_pd
+
+
+def get_ntn_revived_records(revived_records_df: pd.DataFrame) -> list:
+    """
+    DOCSTRING
+    """
+
+    api_key = dbutils.secrets.get(scope="my_secrets", key="notion_api_key")
+
+    headers = {
+        'Authorization' : 'Bearer ' + api_key,
+        'Content-type' : 'application/json',
+        'Notion-Version' : '2026-03-11'
+        }
+
+    all_data = []
+
+    # TASK: Add try except block for the whole for loop, so it fails as a transaction
+    #       when even one record fails to be extracted.
+
+    for page_id in revived_records_df['id']:
+
+        url = f"https://api.notion.com/v1/pages/{page_id}"
+
+        max_retries = 3
+
+        for attempt in range(max_retries):  # pragma: no branch (tell pytest-cov to ignore this branch)
+            try:
+                # Make an API get request
+                response = requests.get(url, headers=headers, timeout=90)
+
+                # Raise exception if Notion's API returns status <> success
+                response.raise_for_status()
+
+            # Catch API HTTP errors (rate_limited, bad_gateway, unauthorized)
+            except requests.exceptions.HTTPError as e:
+
+                # Check for 429 (Rate Limit) or 504 (Timeout) error
+                if response.status_code in [429, 504]:
+                    if attempt < max_retries - 1:
+                        print(f'Notion is busy (Status {response.status_code}). Waiting 20 seconds...')
+                        time.sleep(20)
+                        continue  # Try again
+                    else:
+                        print('Max retries reached. Failing script due to API timeout.')
+                        raise e
+                else:
+                    print(f'Fatal API Error: {response.status_code}. Stopping script.')
+                    raise e
+
+            # Catch basic connection errors (no internet, DNS failure)
+            except requests.exceptions.RequestException as e:
+
+                if attempt < max_retries - 1:
+                    print(f'Network error: {e}. Waiting 20 seconds...')
+                    time.sleep(20)
+                    continue
+                else:
+                    print('Max retries reached for Network Error. Failing script.')
+                    raise e  # Crash the script
+
+            else:
+                # If try block succeed:
+                # Format response into json and add to list
+                data = response.json()
+                all_data.extend([data])
+
+                # Pause to not overload the API (Rate limit = 3 req/sec)
+                time.sleep(0.5)
+
+                # Break out of the retry loop when succeed
+                break
+
+    return all_data
+
+
 def run_full_extraction_pipeline(
     spark,
     notion_table_name,
@@ -383,81 +527,33 @@ def run_full_extraction_pipeline(
 
     # Extract ONLY NEW data, no filters
     new_data = get_data(ntn_table_id, subcategory_db_id, transaction_db_id, last_load_date, filter_cols=new_data_filter)
-
     print(f'Extracted {len(new_data)} new rows from Notion.')
+
+    # Extracting ALL the records in the table, but only one column, so we can get the id (it's outside of the properties/columns list).
+    # Then we use the the audit list of IDs to find the missing rows in the raw schema's tables, and write them as csv.
+    filtered_data = get_data(ntn_table_id, subcategory_db_id, transaction_db_id, last_load_date=None, filter_cols=id_cols_filter)
+    print(f'Extracted {len(filtered_data)} filtered rows from Notion.')
 
     # Extract and name only the needed columns
     new_data_list = []
-
     for i, item in enumerate(new_data):
         new_data_list.append(map_all_data(item, pipeline_start_time))
 
-    # Create pandas dataframe
-    new_data_df = pd.DataFrame(new_data_list)
-
-    # Load the new data to Databricks external volume (S3)
-    if not new_data_df.empty:
-
-        # If it's the initial load, reset the created_time and last_edited_time to 1990-01-01 for all records.
-        # The reason is that the last_edited_time is not correct for most of the records due to copy-paste of the Notion database from the original source.
-        # This will allow to have a clean slate for future incremental loads.
-        if is_initial_load:
-            reset_date = pendulum.datetime(1990, 1, 1, tz='UTC')
-            new_data_df[['created_time', 'last_edited_time']] = reset_date
-
-        load_to_volume(
-            df=new_data_df,
-            catalog=catalog,
-            schema='bronze',
-            volume_name='aws-notion-raw',
-            file_path=f"raw/{notion_table_name}/{run_id}_{notion_table_name}.csv"
-        )
-
-        print(f'Loaded {len(new_data_df)} rows into {notion_table_name}/{run_id}_{notion_table_name}.csv')
-    else:
-        print('No new data to load.')
-
-    ## ===============================================
-    ## Extract and load IDs
-    ## ===============================================
-
-    # Extracting all the records in the table, but only one column,
-    # so we can get the id (it's outside of the properties/columns list).
-    # Then we use the the audit list of IDs to find and delete the missing rows
-    # in the raw schema's tables.
-
-    # Extract ALL data, filtered Name column
-    filtered_data = get_data(ntn_table_id, subcategory_db_id, transaction_db_id, last_load_date=None, filter_cols=id_cols_filter)
-
-    print(f'Extracted {len(filtered_data)} filtered rows from Notion.')
-
-    filtered_data_df = []
-
+    filtered_data_list = []
     for i, item in enumerate(filtered_data):
-        filtered_data_df.append(map_filtered_data(item, pipeline_start_time))
+        filtered_data_list.append(map_filtered_data(item, pipeline_start_time))
 
-    # Create pandas dataframe
-    filtered_df = pd.DataFrame(filtered_data_df)
+    # Create pandas dataframes
+    new_data_df = pd.DataFrame(new_data_list)
+    filtered_df = pd.DataFrame(filtered_data_list)
 
-    if not filtered_df.empty:
-
-        load_to_volume(
-            df=filtered_df,
-            catalog=catalog,
-            schema='bronze',
-            volume_name='aws-notion-raw',
-            file_path=f"audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv"
-        )
-
-        print(f'Loaded {len(filtered_df)} rows into audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv')
-    else:
-        print('No new data to load.')
-
+    # Empty DataFrames to hold deleted and revived records and prevent NameError if filtered_df is empty
+    deleted_records_df = pd.DataFrame()
+    revived_records_df = pd.DataFrame()
 
     if not filtered_df.empty:
 
         deleted_records_df = get_deleted_records(spark, notion_table_name, filtered_df)
-
         if not deleted_records_df.empty:
             # Add new columns directly in-place
             deleted_records_df['table_name'] = notion_table_name
@@ -476,13 +572,75 @@ def run_full_extraction_pipeline(
             #         f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
             #     )
 
+        revived_records_ids = get_ntn_revived_ids(spark, notion_table_name, filtered_df)
+        if not revived_records_ids.empty:
+            revived_records_list = get_ntn_revived_records(revived_records_ids)
+            print(f'Extracted {len(revived_records_list)} revived rows from Notion.')
+
+            revived_data_list = []
+            for i, item in enumerate(revived_records_list):
+                revived_data_list.append(map_all_data(item, pipeline_start_time))
+
+            revived_records_df = pd.DataFrame(revived_data_list)
+
+        new_and_revived_df = pd.concat([new_data_df, revived_records_df], ignore_index=True)
+        new_data_df = new_and_revived_df  # For clarity
+
+
+    # Load the new data to Databricks external volume (S3)
+    if not new_data_df.empty:
+        # If it's the initial load, reset the created_time and last_edited_time to 1990-01-01 for all records.
+        # The reason is that the last_edited_time is not correct for most of the records due to copy-paste of the Notion database from the original source.
+        # This will allow to have a clean slate for future incremental loads.
+        if is_initial_load:
+            reset_date = pendulum.datetime(1990, 1, 1, tz='UTC')
+            new_data_df[['created_time', 'last_edited_time']] = reset_date
+
         load_to_volume(
-            df=deleted_records_df,
+            df=new_data_df,
             catalog=catalog,
             schema='bronze',
             volume_name='aws-notion-raw',
-            file_path=f"deleted/{run_id}_{notion_table_name}_deleted.csv"
+            file_path=f"raw/{notion_table_name}/{run_id}_{notion_table_name}.csv"
         )
-        print(f'Loaded {len(deleted_records_df)} rows into deleted/{run_id}_{notion_table_name}_deleted.csv')
+        print(f'Loaded {len(new_data_df)} rows into {notion_table_name}/{run_id}_{notion_table_name}.csv')
     else:
-        print(f"Audit has no IDs for {notion_table_name}. Won't write the {notion_table_name}_deleted.csv to disk to prevent data corruption.")
+        print('No new Notion data to load.')
+
+
+    if not filtered_df.empty:
+        load_to_volume(
+            df=filtered_df,
+            catalog=catalog,
+            schema='bronze',
+            volume_name='aws-notion-raw',
+            file_path=f"audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv"
+        )
+        print(f'Loaded {len(filtered_df)} rows into audit/{notion_table_name}_audit/{run_id}_{notion_table_name}_audit.csv')
+    else:
+        print('No AUDIT records to load.')
+
+
+    if not deleted_records_df.empty:
+            load_to_volume(
+                df=deleted_records_df,
+                catalog=catalog,
+                schema='bronze',
+                volume_name='aws-notion-raw',
+                file_path=f"deleted/{run_id}_{notion_table_name}_deleted.csv"
+            )
+            print(f'Loaded {len(deleted_records_df)} rows into deleted/{run_id}_{notion_table_name}_deleted.csv')
+    else:
+        print('No DELETED records to load.')
+
+    if not revived_records_df.empty:
+            load_to_volume(
+                df=revived_records_df,
+                catalog=catalog,
+                schema='bronze',
+                volume_name='aws-notion-raw',
+                file_path=f"revived/{run_id}_{notion_table_name}_revived.csv"
+            )
+            print(f'Loaded {len(revived_records_df)} rows into revived/{run_id}_{notion_table_name}_revived.csv')
+    else:
+        print('No REVIVED records to load.')
