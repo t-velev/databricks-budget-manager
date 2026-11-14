@@ -60,7 +60,7 @@ check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_na
 
 # Set the schema of the gold table
 gold_month_schema = f"""
-    {notion_table_name}_dk  BIGINT GENERATED ALWAYS AS IDENTITY,
+    {notion_table_name}_dk  BIGINT GENERATED ALWAYS AS IDENTITY (START WITH 1 INCREMENT BY 1),
     id                      STRING,
     title                   STRING,
     created_time            TIMESTAMP,
