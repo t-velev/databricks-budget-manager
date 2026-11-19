@@ -1,6 +1,6 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
-from src.core import load_s3_to_bronze, check_expectations
+from src.core import load_s3_to_bronze, check_expectations, with_effective_dates
 
 ### ==================================
 ### BRONZE LAYER
@@ -30,14 +30,14 @@ bronze_budget_schema = """
 """
 
 # Extract the data from S3 and load it to Databricks bronze layer
-load_s3_to_bronze(bronze_budget_schema, notion_table_name, aws_acc, spark)
+load_s3_to_bronze(bronze_budget_schema, notion_table_name, spark)
 
 ### ==================================
 ### SILVER LAYER
 ### ==================================
 
 # List of timestamp columns to be standardized
-timestamp_cols = ['created_time', 'last_edited_time', 'load_date', 'ntn_extract_date']
+timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
 
 expectations = {
     'id_not_null': 'id IS NOT NULL',
@@ -47,7 +47,6 @@ expectations = {
     'created_time_not_null': 'created_time IS NOT NULL',
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
     'load_date_not_null': 'load_date IS NOT NULL',
-    'ntn_extract_date_not_null': 'ntn_extract_date IS NOT NULL',
     'is_archived_is_boolean': 'is_archived IN (true, false)',
 }
 
@@ -110,10 +109,10 @@ def budget_gold_flow():
     budget_stream = dp.read_stream(silver_table_name).alias('budget_silver')
 
     # Read the dimensions statically (snapshot per micro-batch)
-    dim_subcategory = dp.read(f'{catalog}.gold.dim_subcategory').alias('dim_subcategory')
-    dim_category = dp.read(f'{catalog}.gold.dim_category').alias('dim_category')
-    dim_year = dp.read(f'{catalog}.gold.dim_year').alias('dim_year')
-    dim_month = dp.read(f'{catalog}.gold.dim_month').alias('dim_month')
+    dim_subcategory = with_effective_dates(catalog, 'dim_subcategory').alias('dim_subcategory')
+    dim_category = with_effective_dates(catalog, 'dim_category').alias('dim_category')
+    dim_year = with_effective_dates(catalog, 'dim_year').alias('dim_year')
+    dim_month = with_effective_dates(catalog, 'dim_month').alias('dim_month')
 
     # Perform the Temporal Joins for DK extraction
     fact_df = (
@@ -121,23 +120,23 @@ def budget_gold_flow():
         .join(dim_subcategory,
               how='left',
               on= (sf.col('budget_silver.subcategory_id') == sf.col('dim_subcategory.id')) &
-                  (sf.col('dim_subcategory.__START_AT')   <= sf.col('budget_silver.period_end')) &
-                  (sf.col('dim_subcategory.__END_AT').isNull() | (sf.col('dim_subcategory.__END_AT') > sf.col('budget_silver.period_end')))) \
+                  (sf.col('dim_subcategory.scd2_valid_from') <= sf.col('budget_silver.period_end')) &
+                  (sf.col('dim_subcategory.scd2_valid_to') > sf.col('budget_silver.period_end'))) \
         .join(dim_category,
               how='left',
               on= (sf.col('budget_silver.category_id') == sf.col('dim_category.id')) &
-                  (sf.col('dim_category.__START_AT')   <= sf.col('budget_silver.period_end')) &
-                  (sf.col('dim_category.__END_AT').isNull() | (sf.col('dim_category.__END_AT') > sf.col('budget_silver.period_end')))) \
+                  (sf.col('dim_category.scd2_valid_from') <= sf.col('budget_silver.period_end')) &
+                  (sf.col('dim_category.scd2_valid_to') > sf.col('budget_silver.period_end'))) \
         .join(dim_year,
               how='left',
               on= (sf.col('budget_silver.year_id') == sf.col('dim_year.id')) &
-                  (sf.col('dim_year.__START_AT')   <= sf.col('budget_silver.period_end')) &
-                  (sf.col('dim_year.__END_AT').isNull() | (sf.col('dim_year.__END_AT') > sf.col('budget_silver.period_end')))) \
+                  (sf.col('dim_year.scd2_valid_from') <= sf.col('budget_silver.period_end')) &
+                  (sf.col('dim_year.scd2_valid_to') > sf.col('budget_silver.period_end'))) \
         .join(dim_month,
               how='left',
               on= (sf.col('budget_silver.month_id') == sf.col('dim_month.id')) &
-                  (sf.col('dim_month.__START_AT')   <= sf.col('budget_silver.period_end')) &
-                  (sf.col('dim_month.__END_AT').isNull() | (sf.col('dim_month.__END_AT') > sf.col('budget_silver.period_end'))))
+                  (sf.col('dim_month.scd2_valid_from') <= sf.col('budget_silver.period_end')) &
+                  (sf.col('dim_month.scd2_valid_to') > sf.col('budget_silver.period_end')))
     )
 
     return fact_df.select(
@@ -152,6 +151,5 @@ def budget_gold_flow():
         'budget_silver.is_archived'      ,
         'budget_silver.created_time'     ,
         'budget_silver.last_edited_time' ,
-        'budget_silver.load_date'        ,
-        'budget_silver.ntn_extract_date'
+        'budget_silver.load_date'
     )

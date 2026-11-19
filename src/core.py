@@ -1,5 +1,6 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
+from pyspark.sql import Window
 
 def load_s3_to_bronze(table_schema, table_name, spark):
     """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks bronze table"""
@@ -60,9 +61,9 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
                                 .filter(f"table_name = '{notion_table_name}'")
                                 .select(
                                         sf.col('id'),
-                                        sf.lit(None).cast('string').alias('title'),
-                                        sf.lit(None).cast('boolean').alias('is_archived'),
-                                        sf.lit(None).cast('timestamp').alias('created_time'),
+                                        # sf.lit(None).cast('string').alias('title'),
+                                        # sf.lit(None).cast('boolean').alias('is_archived'),
+                                        # sf.lit(None).cast('timestamp').alias('created_time'),
                                         sf.col('load_date').alias('last_edited_time'),
                                         sf.lit(True).cast('boolean').alias('is_deleted'),
                                         sf.col('load_date')
@@ -73,3 +74,18 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
     @dp.table(name=f'{silver_table_name}_quarantine', comment=f"Quarantined data for {notion_table_name} table from bronze layer.")
     def account_quarantine_flow():
         return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = true').drop('is_quarantined')
+
+
+def with_effective_dates(catalog, dim_name):
+    """Static read of a gold SCD2 dim; the first version of each id is valid from the beginning of time."""
+
+    w = Window.partitionBy("id").orderBy("__START_AT")
+    dim_table = dp.read(f'{catalog}.gold.{dim_name}')
+
+    return (
+        dim_table
+        .withColumn("_version_rn", sf.row_number().over(w))
+        .withColumn("scd2_valid_from" , sf.when(sf.col("_version_rn") == 1, sf.lit("1990-01-01").cast("date")).otherwise(sf.to_date("__START_AT")))
+        .withColumn("scd2_valid_to"   , sf.coalesce(sf.to_date("__END_AT"), sf.lit("9999-12-31").cast("date")))
+        .drop("_version_rn")
+    )
