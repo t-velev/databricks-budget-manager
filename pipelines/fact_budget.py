@@ -10,6 +10,8 @@ aws_acc = spark.conf.get("AWS_ACC_NUMBER")
 catalog = spark.conf.get("CATALOG_NAME")
 
 notion_table_name = 'budget'
+notion_deleted_table_name = 'notion_deleted'
+
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.fact_{notion_table_name}'
@@ -27,6 +29,21 @@ bronze_budget_schema = """
     created_time      TIMESTAMP,
     last_edited_time  TIMESTAMP,
     load_date         TIMESTAMP
+"""
+
+silver_budget_schema = """
+    id                STRING,
+    title             STRING,
+    period_end        DATE,
+    budget_amount     FLOAT,
+    year_id           STRING,
+    month_id          STRING,
+    subcategory_id    STRING,
+    is_archived       BOOLEAN,
+    created_time      TIMESTAMP,
+    last_edited_time  TIMESTAMP,
+    load_date         TIMESTAMP,
+    is_deleted        BOOLEAN
 """
 
 # Extract the data from S3 and load it to Databricks bronze layer
@@ -50,60 +67,17 @@ expectations = {
     'is_archived_is_boolean': 'is_archived IN (true, false)',
 }
 
-# Join all expectations with AND operator and negate the result to create quarantine rules
-quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
-
-# Read bronze stream, perform joins/transformations, and flag quarantined records
-@dp.table(
-    name=f"{notion_table_name}_check_expectations",
-    temporary = True,
-    comment=f"Expectation check staging for {notion_table_name}."
-)
-def budget_expectations_staging():
-    budget_stream = dp.read_stream(bronze_table_name).alias('budget')
-    subcategory_static = dp.read(f"{catalog}.bronze.subcategory").alias('subcategory')
-
-    return (
-        budget_stream.join(
-            subcategory_static,
-            how="left",
-            on=sf.col('budget.subcategory_id') == sf.col('subcategory.id')
-        )
-        .select(
-            sf.col('budget.*'),
-            sf.col('subcategory.category_id').alias('category_id')
-        )
-        .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
-        .withColumn("is_quarantined", sf.expr(quarantine_rules))
-    )
-
-# Load valid records into Silver
-@dp.table(
-    name=silver_table_name,
-    comment=f"Data ingested for {notion_table_name} table from bronze layer."
-)
-def budget_silver_clean_flow():
-    return dp.read_stream(f"{notion_table_name}_check_expectations").filter('is_quarantined = false')
-
-# Load quarantined records into Silver Quarantine
-@dp.table(
-    name=f'{silver_table_name}_quarantine',
-    comment=f"Quarantined data for {notion_table_name} table from bronze layer."
-)
-def budget_quarantine_flow():
-    return dp.read_stream(f"{notion_table_name}_check_expectations").filter('is_quarantined = true')
-
-# check_expectations(notion_table_name, bronze_table_name, silver_table_name, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_name, silver_table_name, silver_budget_schema, expectations, timestamp_cols, spark)
 
 ### ==================================
 ### GOLD LAYER
 ### ==================================
 
-@dp.table(
-    name=gold_table_name,
-    comment=f"Data ingested for {notion_table_name} table from gold layer."
+@dp.temporary_view(
+    name=f"{notion_table_name}_gold_staging",
+    comment=f"Incremental dimension key lookup for {notion_table_name}."
 )
-def budget_gold_flow():
+def budget_gold_staging():
 
     # Read the clean silver fact stream
     budget_stream = dp.read_stream(silver_table_name).alias('budget_silver')
@@ -124,7 +98,7 @@ def budget_gold_flow():
                   (sf.col('dim_subcategory.scd2_valid_to') > sf.col('budget_silver.period_end'))) \
         .join(dim_category,
               how='left',
-              on= (sf.col('budget_silver.category_id') == sf.col('dim_category.id')) &
+              on= (sf.col('dim_subcategory.category_id') == sf.col('dim_category.id')) &
                   (sf.col('dim_category.scd2_valid_from') <= sf.col('budget_silver.period_end')) &
                   (sf.col('dim_category.scd2_valid_to') > sf.col('budget_silver.period_end'))) \
         .join(dim_year,
@@ -151,5 +125,39 @@ def budget_gold_flow():
         'budget_silver.is_archived'                                                               ,
         'budget_silver.created_time'                                                              ,
         'budget_silver.last_edited_time'                                                          ,
-        'budget_silver.load_date'
+        'budget_silver.load_date'                                                                 ,
+        'budget_silver.is_deleted'
     )
+
+
+# Set the schema of the gold table
+gold_budget_schema = f"""
+    id                      STRING,
+    title                   STRING,
+    period_end              DATE,
+    budget_amount           FLOAT,
+    year_dk                 BIGINT,
+    month_dk                BIGINT,
+    category_dk             BIGINT,
+    subcategory_dk          BIGINT,
+    is_archived             BOOLEAN,
+    created_time            TIMESTAMP,
+    last_edited_time        TIMESTAMP,
+    load_date               TIMESTAMP
+"""
+
+dp.create_streaming_table(
+    name=gold_table_name,
+    schema=gold_budget_schema,
+    comment=f"Gold SCD1 fact table for {notion_table_name}."
+)
+
+dp.create_auto_cdc_flow(
+    target=gold_table_name,
+    source=f"{notion_table_name}_gold_staging",
+    keys=["id"],
+    sequence_by="load_date",
+    apply_as_deletes="is_deleted = true",
+    except_column_list=["is_deleted"],
+    stored_as_scd_type="1"
+)
