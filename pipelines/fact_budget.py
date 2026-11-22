@@ -114,18 +114,18 @@ def budget_gold_staging():
     )
 
     return fact_df.select(
-        'budget_silver.id'                                                                        ,
-        'budget_silver.title'                                                                     ,
-        'budget_silver.period_end'                                                                ,
-        'budget_silver.budget_amount'                                                             ,
-        sf.coalesce(sf.col('dim_year.year_dk'),               sf.lit(-1)).alias('year_dk')        ,
-        sf.coalesce(sf.col('dim_month.month_dk'),             sf.lit(-1)).alias('month_dk')       ,
-        sf.coalesce(sf.col('dim_category.category_dk'),       sf.lit(-1)).alias('category_dk')    ,
-        sf.coalesce(sf.col('dim_subcategory.subcategory_dk'), sf.lit(-1)).alias('subcategory_dk') ,
-        'budget_silver.is_archived'                                                               ,
-        'budget_silver.created_time'                                                              ,
-        'budget_silver.last_edited_time'                                                          ,
-        'budget_silver.load_date'                                                                 ,
+        'budget_silver.id'                                                                                       ,
+        'budget_silver.title'                                                                                    ,
+        'budget_silver.period_end'                                                                               ,
+        'budget_silver.budget_amount'                                                                            ,
+        sf.coalesce(sf.col('dim_year.year_dk'),               sf.lit(-1)).alias('year_dk').cast('bigint')        ,
+        sf.coalesce(sf.col('dim_month.month_dk'),             sf.lit(-1)).alias('month_dk').cast('bigint')       ,
+        sf.coalesce(sf.col('dim_category.category_dk'),       sf.lit(-1)).alias('category_dk').cast('bigint')    ,
+        sf.coalesce(sf.col('dim_subcategory.subcategory_dk'), sf.lit(-1)).alias('subcategory_dk').cast('bigint') ,
+        'budget_silver.is_archived'                                                                              ,
+        'budget_silver.created_time'                                                                             ,
+        'budget_silver.last_edited_time'                                                                         ,
+        'budget_silver.load_date'                                                                                ,
         'budget_silver.is_deleted'
     )
 

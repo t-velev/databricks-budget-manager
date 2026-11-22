@@ -129,22 +129,22 @@ def transaction_gold_staging():
     )
 
     return fact_df.select(
-        'transaction_silver.id'                                                                   ,
-        'transaction_silver.title'                                                                ,
-        'transaction_silver.type'                                                                 ,
-        'transaction_silver.date'                                                                 ,
-        'transaction_silver.amount'                                                               ,
-        'transaction_silver.status'                                                               ,
-        'transaction_silver.note'                                                                 ,
-        sf.coalesce(sf.col('dim_year.year_dk'),               sf.lit(-1)).alias('year_dk')        ,
-        sf.coalesce(sf.col('dim_month.month_dk'),             sf.lit(-1)).alias('month_dk')       ,
-        sf.coalesce(sf.col('dim_category.category_dk'),       sf.lit(-1)).alias('category_dk')    ,
-        sf.coalesce(sf.col('dim_subcategory.subcategory_dk'), sf.lit(-1)).alias('subcategory_dk') ,
-        sf.coalesce(sf.col('dim_account.account_dk'),         sf.lit(-1)).alias('account_dk')     ,
-        'transaction_silver.is_template'                                                          ,
-        'transaction_silver.created_time'                                                         ,
-        'transaction_silver.last_edited_time'                                                     ,
-        'transaction_silver.load_date'                                                            ,
+        'transaction_silver.id'                                                                                  ,
+        'transaction_silver.title'                                                                               ,
+        'transaction_silver.type'                                                                                ,
+        'transaction_silver.date'                                                                                ,
+        'transaction_silver.amount'                                                                              ,
+        'transaction_silver.status'                                                                              ,
+        'transaction_silver.note'                                                                                ,
+        sf.coalesce(sf.col('dim_year.year_dk'),               sf.lit(-1)).alias('year_dk').cast('bigint')        ,
+        sf.coalesce(sf.col('dim_month.month_dk'),             sf.lit(-1)).alias('month_dk').cast('bigint')       ,
+        sf.coalesce(sf.col('dim_category.category_dk'),       sf.lit(-1)).alias('category_dk').cast('bigint')    ,
+        sf.coalesce(sf.col('dim_subcategory.subcategory_dk'), sf.lit(-1)).alias('subcategory_dk').cast('bigint') ,
+        sf.coalesce(sf.col('dim_account.account_dk'),         sf.lit(-1)).alias('account_dk').cast('bigint')     ,
+        'transaction_silver.is_template'                                                                         ,
+        'transaction_silver.created_time'                                                                        ,
+        'transaction_silver.last_edited_time'                                                                    ,
+        'transaction_silver.load_date'                                                                           ,
         'transaction_silver.is_deleted'
     )
 
