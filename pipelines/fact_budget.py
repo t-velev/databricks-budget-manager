@@ -6,7 +6,6 @@ from src.core import load_s3_to_bronze, check_expectations, with_effective_dates
 ### BRONZE LAYER
 ### ==================================
 
-aws_acc = spark.conf.get("AWS_ACC_NUMBER")
 catalog = spark.conf.get("CATALOG_NAME")
 
 notion_table_name = 'budget'
