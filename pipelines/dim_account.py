@@ -12,6 +12,7 @@ notion_table_name = 'account'
 notion_deleted_table_name = 'notion_deleted'
 
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
+bronze_deleted_table_name = f'{catalog}.bronze.{notion_deleted_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
@@ -55,7 +56,7 @@ expectations = {
     'is_archived_is_boolean': 'is_archived IN (true, false)',
 }
 
-check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_name, silver_table_name, silver_account_schema, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, bronze_deleted_table_name, silver_table_name, silver_account_schema, expectations, timestamp_cols, spark)
 
 ### ==================================
 ### GOLD LAYER

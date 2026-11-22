@@ -10,7 +10,9 @@ catalog = spark.conf.get("CATALOG_NAME")
 
 notion_table_name = 'year'
 notion_deleted_table_name = 'notion_deleted'
+
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
+bronze_deleted_table_name = f'{catalog}.bronze.{notion_deleted_table_name}'
 silver_table_name = f'{catalog}.silver.{notion_table_name}'
 gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
@@ -50,7 +52,7 @@ expectations = {
     'load_date_not_null': 'load_date IS NOT NULL',
 }
 
-check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_name, silver_table_name, silver_year_schema, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, bronze_deleted_table_name, silver_table_name, silver_year_schema, expectations, timestamp_cols, spark)
 
 ### ==================================
 ### GOLD LAYER
