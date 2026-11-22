@@ -17,6 +17,8 @@ def load_s3_to_bronze(table_schema, table_name, spark):
                 .format("cloudFiles")
                 .option("cloudFiles.format", "csv")
                 .option("header", "true")
+                .option("multiLine", "true")
+                .option("escape", '"')
                 .schema(table_schema)
                 .load(s3_raw_file_path)
         )
