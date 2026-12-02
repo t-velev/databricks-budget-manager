@@ -49,12 +49,12 @@ def map_all_data(item, load_date):
     """
 
     all_data_mapping = {
-        'id':                item['id']                                                                                            ,
-        'title':             item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
-        'type':              item['properties']['Тип']['select']['name']          if item['properties']['Тип']['select'] else None ,
-        'is_archived':       item['properties']['Архивирай']['checkbox']                                                           ,
-        'created_time':      item['created_time']                                                                                  ,
-        'last_edited_time':  item['last_edited_time']                                                                              ,
+        'id':                item['id']                                                                                                                   ,
+        'title':             ''.join(part['plain_text'] for part in item['properties']['Name']['title']) if item['properties']['Name']['title'] else None ,
+        'type':              item['properties']['Тип']['select']['name']                                 if item['properties']['Тип']['select'] else None ,
+        'is_archived':       item['properties']['Архивирай']['checkbox']                                                                                  ,
+        'created_time':      item['created_time']                                                                                                         ,
+        'last_edited_time':  item['last_edited_time']                                                                                                     ,
         'load_date':         load_date
         }
 
@@ -76,8 +76,8 @@ def map_filtered_data(item, load_date):
     """
 
     filtered_data_mapping = {
-        'id':          item['id']                                                                                            ,
-        'title':       item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
+        'id':          item['id'],
+        'title':       ''.join(part['plain_text'] for part in item['properties']['Name']['title']) if item['properties']['Name']['title'] else None,
         'source_name': notion_table_name,
         'load_date':   load_date
         }

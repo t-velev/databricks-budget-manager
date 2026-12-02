@@ -48,21 +48,21 @@ def map_all_data(item, load_date):
     """
 
     all_data_mapping = {
-        'id':                item['id']                                                                                                                                   ,
-        'title':             item['properties']['Name']['title'][0]['plain_text']                        if item['properties']['Name']['title']                 else None ,
-        'type':              item['properties']['Тип']['select']['name']                                                                                                  ,
-        'date':              item['properties']['Дата']['date']['start']                                 if item['properties']['Дата']['date']                  else None ,
-        'amount':            item['properties']['Сума']['number']                                                                                                         ,
-        'status':            item['properties']['Статус']['select']['name']                              if item['properties']['Статус']                        else None ,
-        'note':              item['properties']['Бележка']['rich_text'][0]['plain_text']                 if item['properties']['Бележка']['rich_text']          else None ,
-        'year_id':           item['properties']['Година']['relation'][0]['id']                           if item['properties']['Година']['relation']            else None ,
-        'month_id':          item['properties']['Месец']['relation'][0]['id']                            if item['properties']['Месец']['relation']             else None ,
-      # 'category_id':       item['properties']['Категория']['rollup']['array'][0]['relation'][0]['id']  if item['properties']['Категория']['rollup']['array']  else None ,  # Notion's Lazy API can't fetch all rollup values
-        'subcategory_id':    item['properties']['Подкатегория']['relation'][0]['id']                     if item['properties']['Подкатегория']['relation']      else None ,
-      # 'account_id':        item['properties']['Сметка']['rollup']['array'][0]['relation'][0]['id']     if item['properties']['Сметка']['rollup']['array']     else None ,  # Notion's Lazy API can't fetch all rollup values
-        'is_template':       item['properties']['Template']['checkbox']                                                                                                   ,
-        'created_time':      item['created_time']                                                                                                                         ,
-        'last_edited_time':  item['last_edited_time']                                                                                                                     ,
+        'id':                item['id']                                                                                                                                          ,
+        'title':             "".join(part["plain_text"] for part in item["properties"]["Name"]["title"])        if item['properties']['Name']['title']                 else None ,
+        'type':              item['properties']['Тип']['select']['name']                                                                                                         ,
+        'date':              item['properties']['Дата']['date']['start']                                        if item['properties']['Дата']['date']                  else None ,
+        'amount':            item['properties']['Сума']['number']                                                                                                                ,
+        'status':            item['properties']['Статус']['select']['name']                                     if item['properties']['Статус']                        else None ,
+        'note':              ''.join(part['plain_text'] for part in item['properties']['Бележка']['rich_text']) if item['properties']['Бележка']['rich_text']          else None ,
+        'year_id':           item['properties']['Година']['relation'][0]['id']                                  if item['properties']['Година']['relation']            else None ,
+        'month_id':          item['properties']['Месец']['relation'][0]['id']                                   if item['properties']['Месец']['relation']             else None ,
+      # 'category_id':       item['properties']['Категория']['rollup']['array'][0]['relation'][0]['id']         if item['properties']['Категория']['rollup']['array']  else None ,  # Notion's Lazy API can't fetch all rollup values
+        'subcategory_id':    item['properties']['Подкатегория']['relation'][0]['id']                            if item['properties']['Подкатегория']['relation']      else None ,
+      # 'account_id':        item['properties']['Сметка']['rollup']['array'][0]['relation'][0]['id']            if item['properties']['Сметка']['rollup']['array']     else None ,  # Notion's Lazy API can't fetch all rollup values
+        'is_template':       item['properties']['Template']['checkbox']                                                                                                          ,
+        'created_time':      item['created_time']                                                                                                                                ,
+        'last_edited_time':  item['last_edited_time']                                                                                                                            ,
         'load_date':         load_date
         }
 
@@ -84,8 +84,8 @@ def map_filtered_data(item, load_date):
     """
 
     filtered_data_mapping = {
-        'id':          item['id']                                                                                            ,
-        'title':       item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
+        'id':          item['id'],
+        'title':       "".join(part["plain_text"] for part in item["properties"]["Name"]["title"]) if item['properties']['Name']['title'] else None,
         'source_name': notion_table_name,
         'load_date':   load_date
         }

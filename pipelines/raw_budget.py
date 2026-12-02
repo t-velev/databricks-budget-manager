@@ -50,7 +50,7 @@ def map_all_data(item, load_date):
 
     all_data_mapping = {
         'id':                item['id']                                                                                                                                   ,
-        'title':             item['properties']['Name']['title'][0]['plain_text']                        if item['properties']['Name']['title']                 else None ,
+        'title':             ''.join(part['plain_text'] for part in item['properties']['Name']['title']) if item['properties']['Name']['title']                 else None ,
         'period_end':        item['properties']['Край период']['date']['start']                          if item['properties']['Край период']['date']           else None ,
         'budget_amount':     item['properties']['Бюджет']['number']                                                                                                       ,
         'year_id':           item['properties']['Година']['relation'][0]['id']                           if item['properties']['Година']['relation']            else None ,
@@ -81,8 +81,8 @@ def map_filtered_data(item, load_date):
     """
 
     filtered_data_mapping = {
-        'id':          item['id']                                                                                            ,
-        'title':       item['properties']['Name']['title'][0]['plain_text'] if item['properties']['Name']['title'] else None ,
+        'id':          item['id'],
+        'title':       ''.join(part['plain_text'] for part in item['properties']['Name']['title']) if item['properties']['Name']['title'] else None,
         'source_name': notion_table_name,
         'load_date':   load_date
         }
