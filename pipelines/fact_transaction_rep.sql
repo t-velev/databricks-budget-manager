@@ -1,4 +1,6 @@
-create or replace view databricks_budget_manager.gold.FACT_TRANSACTION_REP as
+use catalog IDENTIFIER(:CATALOG_NAME);
+
+create or replace view gold.FACT_TRANSACTION_REP as
 select
        id,
        title,
@@ -14,5 +16,5 @@ select
        account_dk,
        is_template
        ---
-from   databricks_budget_manager.gold.FACT_TRANSACTION t
+from   gold.FACT_TRANSACTION t
 ;

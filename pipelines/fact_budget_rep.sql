@@ -1,4 +1,6 @@
-create or replace view databricks_budget_manager.gold.FACT_BUDGET_REP as
+use catalog IDENTIFIER(:CATALOG_NAME);
+
+create or replace view gold.FACT_BUDGET_REP as
 select
        t.id,
        t.title,
@@ -10,5 +12,5 @@ select
        t.budget_amount,
        t.is_archived
        ---
-from   databricks_budget_manager.gold.FACT_BUDGET t
+from   gold.FACT_BUDGET t
 ;

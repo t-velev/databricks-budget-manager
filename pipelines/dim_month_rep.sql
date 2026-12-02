@@ -1,4 +1,6 @@
-create or replace view databricks_budget_manager.gold.DIM_MONTH_REP as
+use catalog IDENTIFIER(:CATALOG_NAME);
+
+create or replace view gold.DIM_MONTH_REP as
 select
        t.month_dk,
        t.id,
@@ -11,7 +13,7 @@ select
        ---
        coalesce(to_date(t.__END_AT), date '9999-12-31') as scd2_valid_to
        ---
-from   databricks_budget_manager.gold.DIM_MONTH t
+from   gold.DIM_MONTH t
 
 union all
 

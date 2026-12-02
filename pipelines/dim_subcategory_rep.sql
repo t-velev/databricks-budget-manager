@@ -1,4 +1,6 @@
-create or replace view databricks_budget_manager.gold.DIM_SUBCATEGORY_REP as
+use catalog IDENTIFIER(:CATALOG_NAME);
+
+create or replace view gold.DIM_SUBCATEGORY_REP as
 select
        t.subcategory_dk,
        t.id,
@@ -17,7 +19,7 @@ select
        ---
        coalesce(to_date(t.__END_AT), date '9999-12-31') as scd2_valid_to
        ---
-from   databricks_budget_manager.gold.DIM_SUBCATEGORY t
+from   gold.DIM_SUBCATEGORY t
 
 union all
 
