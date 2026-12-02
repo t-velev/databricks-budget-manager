@@ -3,9 +3,13 @@
   "build": {
     "dockerfile": "Dockerfile"
   },
+  "mounts": [
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.gemini,target=/home/vscode/.gemini,type=bind,consistency=cached"
+  ],
   "customizations": {
     "vscode": {
       "extensions":[
+        "google.google-antigravity",
         "ms-python.python",
         "databricks.databricks",
         "mhutchie.git-graph",
