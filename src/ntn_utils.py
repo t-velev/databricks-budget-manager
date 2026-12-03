@@ -512,7 +512,7 @@ def run_full_extraction_pipeline(
     # last_load_date = pendulum.datetime(1990, 1, 1, tz='UTC')
 
     if not last_load_date:
-        if query_error.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
+        if query_error and query_error.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
             print(f'Table {bronze_table_name} does not exist. Setting is_initial_load = True for INITIAL load.')
         else:
             print(f'Table {bronze_table_name} is empty. Setting is_initial_load = True for INITIAL load.')
