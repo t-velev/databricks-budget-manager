@@ -63,20 +63,11 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
                                 .filter(f"table_name = '{notion_table_name}'")
                                 .select(
                                         sf.col('id'),
-                                        # sf.lit(None).cast('string').alias('title'),
-                                        # sf.lit(None).cast('boolean').alias('is_archived'),
-                                        # sf.lit(None).cast('timestamp').alias('created_time'),
                                         sf.col('load_date').alias('last_edited_time'),
                                         sf.lit(True).cast('boolean').alias('is_deleted'),
                                         sf.col('load_date')
                                         )
                 )
-
-    # Create the quarantine table and load the quarantined data into it
-    @dp.table(name=f'{silver_table_name}_quarantine', comment=f"Quarantined data for {notion_table_name} table from bronze layer.")
-    def account_quarantine_flow():
-        return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = true').drop('is_quarantined')
-
 
 def with_effective_dates(catalog, dim_name):
     """Static read of a gold SCD2 dim; the first version of each id is valid from the beginning of time."""
