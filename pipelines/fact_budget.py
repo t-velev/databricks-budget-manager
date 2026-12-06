@@ -1,6 +1,6 @@
 import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
-from src.core import load_s3_to_bronze, check_expectations, with_effective_dates
+from src.core import load_s3_to_bronze, check_expectations, with_effective_dates, append_alive_and_deleted_records
 
 ### ==================================
 ### BRONZE LAYER
@@ -68,6 +68,8 @@ expectations = {
 }
 
 check_expectations(notion_table_name, bronze_table_name, bronze_deleted_table_name, silver_table_name, silver_budget_schema, expectations, timestamp_cols, spark)
+
+append_alive_and_deleted_records(silver_table_name, silver_budget_schema, notion_table_name, notion_deleted_table_name, spark)
 
 ### ==================================
 ### GOLD LAYER

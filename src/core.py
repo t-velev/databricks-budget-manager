@@ -49,6 +49,8 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
         )
 
 
+def append_alive_and_deleted_records(silver_table_name, silver_table_schema, notion_table_name, notion_deleted_table_name, spark):
+
     dp.create_streaming_table(name=silver_table_name, schema=silver_table_schema)
 
     # Append HEALTHY and ALIVE records
