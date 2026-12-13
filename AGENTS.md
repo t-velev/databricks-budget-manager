@@ -2,7 +2,7 @@
 
 Instructions for AI coding agents working in this repository.
 
-Last reviewed: 2026-11
+Last reviewed: 2026-12
 
 This file is intentionally high-level. For specifics (file names, paths, commands, versions, targets), read the source of truth it points to. If anything here contradicts the actual repository, trust the repository, tell the user, and propose an edit to this file (see "Permissions and boundaries").
 
@@ -22,9 +22,9 @@ The user is still learning coding and data engineering, and wants to understand 
 - **Purpose:** Personal budget ELT pipeline that extracts data from Notion databases via the Notion REST API into AWS S3 and Databricks Unity Catalog.
 - **Data flow (medallion architecture):**
   1. **Extract:** Python scripts fetch incremental Notion updates plus full-ID audit snapshots (to detect hard deletes and revived records) and write CSVs to an S3-backed Unity Catalog Volume.
-  2. **Bronze:** Auto Loader ingests the raw CSVs.
-  3. **Silver:** Data-quality expectations are applied, failing rows are routed to quarantine tables, and delete events are merged in.
-  4. **Gold:** SCD Type 2 dimensions and SCD Type 1 facts are built with auto CDC flows.
+  2. **Bronze:** Auto Loader ingests the raw, audit, and delete CSVs.
+  3. **Silver:** Data-quality expectations are applied, failing rows are routed to a quarantine table, and delete events are appended for downstream CDC.
+  4. **Gold:** Auto CDC flows build SCD Type 2 dimensions and SCD Type 1 facts, and SQL tasks build reporting and OBT views on top.
 - **Tech stack, versions and dependencies:** see `pyproject.toml`, `requirements.txt` and `databricks.yml`.
 
 ## Where Things Live
@@ -33,8 +33,8 @@ The user is still learning coding and data engineering, and wants to understand 
 - `pyproject.toml` — Package and tool configuration.
 - `.pre-commit-config.yaml` — Pre-commit hooks.
 - `.gitignore` — What is ignored by git.
-- `src/` — Shared code used by the pipelines.
-- `pipelines/` — Entrypoints: extraction scripts and declarative pipeline definitions.
+- `src/` — Shared code used by the pipelines (packaged as a wheel via `pyproject.toml`).
+- `pipelines/` — Entrypoints: extraction scripts, declarative pipeline definitions, and Gold SQL view definitions.
 - `notebooks/` — Ad-hoc use only; not part of the pipeline.
 
 ## Coding Conventions
@@ -42,7 +42,7 @@ The user is still learning coding and data engineering, and wants to understand 
 - Match the style, structure and naming of neighboring files. Before creating a new pipeline file, read an existing file of the same kind and follow its pattern.
 - Follow the formatter and linter configuration in `pyproject.toml` and `.pre-commit-config.yaml`; do not override it.
 - Standard aliases: `import pyspark.sql.functions as sf` and `from pyspark import pipelines as dp`.
-- Pipeline code lives in `.py` files. Notebooks are for ad-hoc work only.
+- Extraction and declarative pipeline code lives in `.py` files; Gold reporting views live in `.sql` files (see `databricks.yml`). Notebooks are for ad-hoc work only.
 - Reuse shared helpers from `src/` instead of duplicating logic.
 - Never hardcode credentials. Secrets come from Databricks secrets or local environment config.
 - Check the repository for an existing test setup before assuming one exists, and do not introduce a new testing framework without asking.
