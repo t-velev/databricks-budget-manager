@@ -563,14 +563,14 @@ def run_full_extraction_pipeline(
             deleted_records_df = deleted_records_df[["id", "table_name", "load_date"]]
 
             # Check to ensure that there aren't unusual amount of flagged deletions compared to the live records.
-            # n_live = len(filtered_df)
-            # n_ghosts = len(deleted_records_df)
+            n_live = len(filtered_df)
+            n_ghosts = len(deleted_records_df)
 
-            # if n_ghosts > 5 and n_ghosts > 0.30 * n_live:
-            #     raise RuntimeError(
-            #         f"{notion_table_name}: refusing to flag {n_ghosts} deletions "
-            #         f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
-            #     )
+            if n_ghosts > 5 and n_ghosts > 0.30 * n_live:
+                raise RuntimeError(
+                    f"{notion_table_name}: refusing to flag {n_ghosts} deletions "
+                    f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
+                )
 
         revived_records_ids = get_ntn_revived_ids(spark, catalog, notion_table_name, filtered_df)
         if not revived_records_ids.empty:
