@@ -40,7 +40,7 @@ def check_expectations(notion_table_name, bronze_table_name, notion_deleted_tabl
         partition_cols=["is_quarantined"],
     )
     @dp.expect_all(expectations)
-    def account_data_quarantine():
+    def quarantined_data():
         return (
             spark.readStream.table(bronze_table_name)
                             .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
