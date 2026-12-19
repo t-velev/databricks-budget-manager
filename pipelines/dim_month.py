@@ -53,7 +53,7 @@ expectations = {
     'title_is_valid': "title IN ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')"
 }
 
-check_expectations(notion_table_name, bronze_table_name, bronze_deleted_table_name, silver_table_name, silver_month_schema, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)
 
 append_alive_and_deleted_records(silver_table_name, silver_month_schema, notion_table_name, notion_deleted_table_name, spark)
 

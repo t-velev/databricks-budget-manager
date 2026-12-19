@@ -68,7 +68,7 @@ expectations = {
     'type_is_valid': "type IN ('Приход', 'Разход')"
 }
 
-check_expectations(notion_table_name, bronze_table_name, bronze_deleted_table_name, silver_table_name, silver_subcategory_schema, expectations, timestamp_cols, spark)
+check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)
 
 append_alive_and_deleted_records(silver_table_name, silver_subcategory_schema, notion_table_name, notion_deleted_table_name, spark)
 

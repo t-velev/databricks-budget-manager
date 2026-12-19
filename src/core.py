@@ -24,7 +24,7 @@ def load_s3_to_bronze(catalog, table_schema, table_name, s3_bucket_path, spark):
         )
 
 
-def check_expectations(notion_table_name, bronze_table_name, notion_deleted_table_name, silver_table_name, silver_table_schema, expectations, timestamp_cols, spark):
+def check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark):
     """
     Check the expectations for the given table and create quarantine rules for records that do not meet the expectations.
     The quarantined records will be stored in a separate quarantine table.
