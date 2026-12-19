@@ -240,9 +240,18 @@ def load_to_volume(df: pd.DataFrame, catalog: str, schema: str, volume_name: str
         raise
 
 
-def get_deleted_records(spark, catalog: str, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Get records that have been deleted from the notion table.
+def get_ntn_deleted_and_revived_ids(spark, catalog: str, notion_table_name: str, filtered_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Identify deleted and revived record IDs in a bronze Notion table in a single pass.
+
+        A record is classified as:
+        - 'deleted': not currently flagged as deleted (or reloaded after deletion) and missing from `filtered_df`.
+        - 'revived': currently flagged as deleted (`last_delete_date >= last_load_date`) and present in `filtered_df`.
+
+        Assumes `filtered_df` is unique per (id, source_name). If the bronze table does not exist,
+        returns two empty DataFrames with an `id` column.
+
+        Returns:
+            tuple[pd.DataFrame, pd.DataFrame]: `(deleted_df, revived_df)`, each containing only the `id` column.
     """
 
     bronze_table = f"{catalog}.bronze.{notion_table_name}"
@@ -255,7 +264,7 @@ def get_deleted_records(spark, catalog: str, notion_table_name: str, filtered_df
         spark_df = spark.createDataFrame(filtered_df)
 
         try:
-            spark_df.createOrReplaceTempView('current_ids')
+            spark_df.createOrReplaceTempView('CURRENT_IDS')
 
             # Query the notion_deleted table only if it exists (there were flagged records in previous runs)
             if spark.catalog.tableExists(notion_del_table):
@@ -272,7 +281,7 @@ def get_deleted_records(spark, catalog: str, notion_table_name: str, filtered_df
                 """
 
             # Construct the main query
-            del_query = f"""
+            query = f"""
                 with
                     LATEST_BRONZE as ( select t.id, max(t.load_date) as last_load_date
                                         from  {bronze_table} t
@@ -284,101 +293,49 @@ def get_deleted_records(spark, catalog: str, notion_table_name: str, filtered_df
                 ---------------------------------------------------------------------------------
                 -- MAIN QRY
                 ---------------------------------------------------------------------------------
-                select l.id
+                select l.id,
+                       case
+                            when f.id is     null and c.id is     null then 'deleted'  -- Not flagged deleted, missing now
+                            when f.id is not null and c.id is not null then 'revived'  -- Flagged deleted, present now
+                       end as record_type
+                       ---
                 from   LATEST_BRONZE l
-                where  not exists (select 1 from DEL_FLAGGED f where f.id = l.id and f.last_delete_date >= l.last_load_date)
-                and    not exists (select 1 from CURRENT_IDS c where c.id = l.id and c.source_name = '{notion_table_name}')
+                       LEFT join DEL_FLAGGED f on (f.id = l.id and f.last_delete_date >= l.last_load_date)
+                       LEFT join CURRENT_IDS c on (c.id = l.id and c.source_name = '{notion_table_name}')
+                       ---
+                       where (f.id is     null and c.id is     null)  -- To filter out normal active records
+                       or    (f.id is not null and c.id is not null)  -- and already deleted, still missing
+
             """
 
-            deleted_records_spark = spark.sql(del_query)
+            records_spark = spark.sql(query)
+
+            # Converting the spark df back to pandas df
+            records_pd = records_spark.toPandas()
 
         except PySparkException as e:
-            print(f"PySpark error while quering bronze schema: {e}")
+            print(f"PySpark error while querying bronze schema: {e}")
             raise
 
         except Exception as e:
-            print(f"An unexpected error occurred while quering bronze schema: {e}")
+            print(f"An unexpected error occurred while querying bronze schema: {e}")
             raise
 
-        # Converting the spark df back to pandas df
-        deleted_records_pd = deleted_records_spark.toPandas()
     else:
-        print(f"Either {notion_del_table} or {bronze_table} does not exist. Skipping deletion check.")
-        deleted_records_pd = pd.DataFrame()  # Return an empty DataFrame if tables don't exist
+        print(f"{bronze_table} does not exist. Skipping deleted and revived checks.")
 
-    return deleted_records_pd
+        # Create an empty DataFrame with the expected schema when the bronze table doesn't exist
+        # so downstream .loc filtering doesn't raise KeyError.
+        records_pd = pd.DataFrame(columns=['id', 'record_type'])
 
+    # Split the result into two distinct datasets containing only the needed id column
+    deleted_df = records_pd.loc[records_pd['record_type'] == 'deleted', ['id']]
+    revived_df = records_pd.loc[records_pd['record_type'] == 'revived', ['id']]
 
-def get_ntn_revived_ids(spark, catalog, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Get records that have been revived in the notion table.
-    """
-
-    bronze_table = f"{catalog}.bronze.{notion_table_name}"
-    notion_del_table = f"{catalog}.bronze.notion_deleted"
-
-    if spark.catalog.tableExists(bronze_table):
-
-        # Convert pandas df to spark df to be able to create temp view
-        # and avoid using spark df to write to S3 in a structure I don't want.
-        spark_df = spark.createDataFrame(filtered_df)
-
-        try:
-            spark_df.createOrReplaceTempView('current_ids')
-
-            # Query the notion_deleted table only if it exists (there were flagged records in previous runs)
-            if spark.catalog.tableExists(notion_del_table):
-                del_flagged_sql = f"""
-                    select d.id, max(d.load_date) as last_delete_date
-                    from   {notion_del_table} d
-                    where  d.table_name = '{notion_table_name}'
-                    group  by d.id
-                """
-            else:  # nothing has ever been flagged
-                del_flagged_sql = """
-                    select cast(null as string) as id, cast(null as timestamp) as last_delete_date
-                    where  1 = 0
-                """
-
-            # Construct the main query
-            revived_query = f"""
-                with
-                    LATEST_BRONZE as ( select t.id, max(t.load_date) as last_load_date
-                                        from  {bronze_table} t
-                                        group by t.id
-                                      ) ,
-
-                    DEL_FLAGGED   as ( {del_flagged_sql} )
-
-                ---------------------------------------------------------------------------------
-                -- MAIN QRY
-                ---------------------------------------------------------------------------------
-                select l.id
-                from   LATEST_BRONZE l
-                where  exists (select 1 from DEL_FLAGGED f where f.id = l.id and f.last_delete_date >= l.last_load_date)
-                and    exists (select 1 from CURRENT_IDS c where c.id = l.id and c.source_name = '{notion_table_name}')
-            """
-
-            revived_records_spark = spark.sql(revived_query)
-
-        except PySparkException as e:
-            print(f"PySpark error while quering bronze schema: {e}")
-            raise
-
-        except Exception as e:
-            print(f"An unexpected error occurred while quering bronze schema: {e}")
-            raise
-
-        # Converting the spark df back to pandas df
-        revived_records_pd = revived_records_spark.toPandas()
-    else:
-        print(f"Either {notion_del_table} or {bronze_table} does not exist. Skipping revival check.")
-        revived_records_pd = pd.DataFrame()  # Return an empty DataFrame if tables don't exist
-
-    return revived_records_pd
+    return (deleted_df, revived_df)
 
 
-def get_ntn_revived_records(revived_records_df: pd.DataFrame) -> list:
+def extract_revived_from_notion(revived_records_df: pd.DataFrame) -> list:
     """
     DOCSTRING
     """
@@ -553,7 +510,9 @@ def run_full_extraction_pipeline(
 
     if not filtered_df.empty:
 
-        deleted_records_df = get_deleted_records(spark, catalog, notion_table_name, filtered_df)
+        deleted_records_df, revived_records_df = get_ntn_deleted_and_revived_ids(spark, catalog, notion_table_name, filtered_df)
+
+      # deleted_records_df = get_ntn_deleted_and_revived(spark, catalog, notion_table_name, filtered_df)
         if not deleted_records_df.empty:
             # Add new columns directly in-place
             deleted_records_df['table_name'] = notion_table_name
@@ -572,9 +531,9 @@ def run_full_extraction_pipeline(
                     f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
                 )
 
-        revived_records_ids = get_ntn_revived_ids(spark, catalog, notion_table_name, filtered_df)
-        if not revived_records_ids.empty:
-            revived_records_list = get_ntn_revived_records(revived_records_ids)
+      # revived_records_ids = get_ntn_revived_ids(spark, catalog, notion_table_name, filtered_df)
+        if not revived_records_df.empty:
+            revived_records_list = extract_revived_from_notion(revived_records_df)
             print(f'Extracted {len(revived_records_list)} revived rows from Notion.')
 
             revived_data_list = []
