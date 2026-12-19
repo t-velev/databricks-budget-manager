@@ -6,6 +6,7 @@ from src.core import load_s3_to_bronze, check_expectations, append_alive_and_del
 ### ==================================
 
 catalog = spark.conf.get("CATALOG_NAME")
+s3_bucket_path = spark.conf.get("S3_BUCKET_PATH")
 
 notion_table_name = 'subcategory'
 notion_deleted_table_name = 'notion_deleted'
@@ -46,7 +47,7 @@ silver_subcategory_schema = """
 """
 
 # Extract the data from S3 and load it to Databricks bronze layer
-load_s3_to_bronze(bronze_subcategory_schema, notion_table_name, spark)
+load_s3_to_bronze(catalog, bronze_subcategory_schema, notion_table_name, s3_bucket_path, spark)
 
 ### ==================================
 ### SILVER LAYER

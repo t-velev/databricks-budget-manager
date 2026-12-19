@@ -2,12 +2,12 @@ import pyspark.sql.functions as sf
 from pyspark import pipelines as dp
 from pyspark.sql import Window
 
-def load_s3_to_bronze(table_schema, table_name, spark):
+def load_s3_to_bronze(catalog, table_schema, table_name, s3_bucket_path, spark):
     """Use AutoLoader to track and read the last loaded data in S3 and load it in Databricks bronze table"""
 
     # Set data paths
-    s3_raw_file_path = f's3://databricks-budget-manager-notion-raw/raw/{table_name}'
-    databricks_table = f'databricks_budget_manager.bronze.{table_name}'
+    s3_raw_file_path = f'{s3_bucket_path}/raw/{table_name}'
+    databricks_table = f'{catalog}.bronze.{table_name}'
 
     # Create the target bronze table and load the raw data from S3 into it
     @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the {table_name} table")

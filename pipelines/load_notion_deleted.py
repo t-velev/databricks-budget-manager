@@ -1,5 +1,8 @@
 from pyspark import pipelines as dp
 
+catalog = spark.conf.get("CATALOG_NAME")
+s3_bucket_path = spark.conf.get("S3_BUCKET_PATH")
+
 bronze_deleted_schema = """
     id          STRING,
     table_name  STRING,
@@ -7,8 +10,8 @@ bronze_deleted_schema = """
 """
 
 # Set data paths
-s3_raw_file_path = f's3://databricks-budget-manager-notion-raw/deleted/'
-databricks_table = f'databricks_budget_manager.bronze.notion_deleted'
+s3_raw_file_path = f'{s3_bucket_path}/deleted/'
+databricks_table = f'{catalog}.bronze.notion_deleted'
 
 # Create the target bronze table and load the raw data from S3 into it
 @dp.table(name=databricks_table, comment=f"Raw data ingested from S3 for the notion_deleted table")

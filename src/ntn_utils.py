@@ -240,13 +240,13 @@ def load_to_volume(df: pd.DataFrame, catalog: str, schema: str, volume_name: str
         raise
 
 
-def get_deleted_records(spark, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
+def get_deleted_records(spark, catalog: str, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
     """
     Get records that have been deleted from the notion table.
     """
 
-    bronze_table = f"databricks_budget_manager.bronze.{notion_table_name}"
-    notion_del_table = "databricks_budget_manager.bronze.notion_deleted"
+    bronze_table = f"{catalog}.bronze.{notion_table_name}"
+    notion_del_table = f"{catalog}.bronze.notion_deleted"
 
     if spark.catalog.tableExists(bronze_table):
 
@@ -309,13 +309,13 @@ def get_deleted_records(spark, notion_table_name: str, filtered_df: pd.DataFrame
     return deleted_records_pd
 
 
-def get_ntn_revived_ids(spark, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
+def get_ntn_revived_ids(spark, catalog, notion_table_name: str, filtered_df: pd.DataFrame) -> pd.DataFrame:
     """
     Get records that have been revived in the notion table.
     """
 
-    bronze_table = f"databricks_budget_manager.bronze.{notion_table_name}"
-    notion_del_table = "databricks_budget_manager.bronze.notion_deleted"
+    bronze_table = f"{catalog}.bronze.{notion_table_name}"
+    notion_del_table = f"{catalog}.bronze.notion_deleted"
 
     if spark.catalog.tableExists(bronze_table):
 
@@ -553,7 +553,7 @@ def run_full_extraction_pipeline(
 
     if not filtered_df.empty:
 
-        deleted_records_df = get_deleted_records(spark, notion_table_name, filtered_df)
+        deleted_records_df = get_deleted_records(spark, catalog, notion_table_name, filtered_df)
         if not deleted_records_df.empty:
             # Add new columns directly in-place
             deleted_records_df['table_name'] = notion_table_name
@@ -572,7 +572,7 @@ def run_full_extraction_pipeline(
             #         f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
             #     )
 
-        revived_records_ids = get_ntn_revived_ids(spark, notion_table_name, filtered_df)
+        revived_records_ids = get_ntn_revived_ids(spark, catalog, notion_table_name, filtered_df)
         if not revived_records_ids.empty:
             revived_records_list = get_ntn_revived_records(revived_records_ids)
             print(f'Extracted {len(revived_records_list)} revived rows from Notion.')
