@@ -66,7 +66,7 @@ timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
 expectations = {
     'id_not_null': 'id IS NOT NULL',
     'title_not_null': 'title IS NOT NULL',
-    'type_not_null': 'type IS NOT NULL',
+    'type_is_valid': "type IN ('Приход', 'Разход', 'Трансфер вход', 'Трансфер изход', 'Баланс')",
     'date_not_null': 'date IS NOT NULL',
     'amount_not_null': 'amount IS NOT NULL',
     'status_not_null': 'status IS NOT NULL',

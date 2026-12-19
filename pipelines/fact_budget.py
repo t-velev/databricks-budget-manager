@@ -60,7 +60,7 @@ timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
 expectations = {
     'id_not_null': 'id IS NOT NULL',
     'title_not_null': 'title IS NOT NULL',
-    'period_end': 'period_end IS NOT NULL',
+    'period_end_not_null': 'period_end IS NOT NULL',
     'is_archived_not_null': 'is_archived IS NOT NULL',
     'created_time_not_null': 'created_time IS NOT NULL',
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
