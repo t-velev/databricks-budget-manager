@@ -50,10 +50,10 @@ def map_all_data(item, load_date):
     all_data_mapping = {
         'id':                item['id']                                                                                                                                          ,
         'title':             "".join(part["plain_text"] for part in item["properties"]["Name"]["title"])        if item['properties']['Name']['title']                 else None ,
-        'type':              item['properties']['Тип']['select']['name']                                                                                                         ,
+        'type':              item['properties']['Тип']['select']['name']                                        if item['properties']['Тип']['select']                 else None ,
         'date':              item['properties']['Дата']['date']['start']                                        if item['properties']['Дата']['date']                  else None ,
         'amount':            item['properties']['Сума']['number']                                                                                                                ,
-        'status':            item['properties']['Статус']['select']['name']                                     if item['properties']['Статус']                        else None ,
+        'status':            item['properties']['Статус']['select']['name']                                     if item['properties']['Статус']['select']              else None ,
         'note':              ''.join(part['plain_text'] for part in item['properties']['Бележка']['rich_text']) if item['properties']['Бележка']['rich_text']          else None ,
         'year_id':           item['properties']['Година']['relation'][0]['id']                                  if item['properties']['Година']['relation']            else None ,
         'month_id':          item['properties']['Месец']['relation'][0]['id']                                   if item['properties']['Месец']['relation']             else None ,
