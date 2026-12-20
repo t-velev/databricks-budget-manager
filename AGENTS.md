@@ -27,6 +27,15 @@ The user is still learning coding and data engineering, and wants to understand 
   4. **Gold:** Auto CDC flows build SCD Type 2 dimensions and SCD Type 1 facts, and SQL tasks build reporting and OBT views on top.
 - **Tech stack, versions and dependencies:** see `pyproject.toml`, `requirements.txt` and `databricks.yml`.
 
+## Intentional Design Choices
+
+Do not flag these as bugs or suggest replacing them unless the user asks:
+- **Nullable `budget_amount`:** `fact_budget` allows nulls because some categories/subcategories have no budget in some months.
+- **Archive-only outputs:** `revived/` CSVs and `bronze.notion_audit_ids` are kept on purpose for manual inspection and are not consumed downstream.
+- **Static dim lookups in streaming Gold facts:** Keeping `dp.read()` joins instead of materialized views is intentional for now.
+- **Serial extraction task chain:** `raw_*` tasks are chained in `databricks.yml` to respect Notion's 3 req/sec rate limit with a buffer.
+- **Windowing and `ORDER BY` in Gold views:** Kept intentionally for convenient personal ad-hoc querying.
+
 ## Where Things Live
 
 - `databricks.yml` — Bundle config: jobs, pipelines, variables, targets, artifacts. The source of truth for how things are deployed and run.
