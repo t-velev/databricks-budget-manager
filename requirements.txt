@@ -1,7 +1,5 @@
 requests
 pandas
-sqlalchemy
-psycopg2-binary
 pendulum
 pre-commit
 databricks-connect==18.1.*
