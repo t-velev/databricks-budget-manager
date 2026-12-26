@@ -345,7 +345,7 @@ def extract_revived_from_notion(revived_records_df: pd.DataFrame) -> list:
     headers = {
         'Authorization' : 'Bearer ' + api_key,
         'Content-type' : 'application/json',
-        'Notion-Version' : '2026-03-11'
+        'Notion-Version' : '2022-06-28'
         }
 
     all_data = []
