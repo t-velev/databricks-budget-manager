@@ -58,7 +58,7 @@ expectations = {
 
 check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)
 
-append_alive_and_deleted_records(silver_table_name, silver_account_schema, notion_table_name, notion_deleted_table_name, spark)
+append_alive_and_deleted_records(silver_table_name, silver_account_schema, notion_table_name, bronze_deleted_table_name, spark)
 
 ### ==================================
 ### GOLD LAYER
