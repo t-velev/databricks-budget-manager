@@ -31,7 +31,7 @@ def check_expectations(notion_table_name, bronze_table_name, expectations, times
     """
 
     # Join all expectations with AND operator and negate the result to create quarantine rules
-    quarantine_rules = "NOT({0})".format(" AND ".join(expectations.values()))
+    quarantine_rules = "NOT(coalesce(({0}), false))".format(" AND ".join(expectations.values()))
 
     # Create temporary table flagging QUARANTINED records based on the defined expectations
     @dp.table(
