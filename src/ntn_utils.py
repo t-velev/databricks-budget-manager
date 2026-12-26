@@ -261,7 +261,7 @@ def get_ntn_deleted_and_revived_ids(spark, catalog: str, notion_table_name: str,
 
         # Convert pandas df to spark df to be able to create temp view
         # and avoid using spark df to write to S3 in a structure I don't want.
-        spark_df = spark.createDataFrame(filtered_df)
+        spark_df = spark.createDataFrame(filtered_df[['id', 'source_name']])
 
         try:
             spark_df.createOrReplaceTempView('CURRENT_IDS')
