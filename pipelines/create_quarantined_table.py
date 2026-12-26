@@ -9,7 +9,9 @@ quarantined_schema = """
     title           STRING,
     table_name      STRING,
     load_date       TIMESTAMP,
-    quarantined_at  TIMESTAMP
+    quarantined_at  TIMESTAMP,
+    failed_rules    ARRAY<STRING>,
+    failed_record   STRING
 """
 
 quarantined_table = f'{catalog}.silver.quarantined_records'
@@ -39,11 +41,14 @@ for notion_table_name in notion_tables:
         return (
             spark.readStream.table(f'{notion_table_name}_check_expectations')
                 .filter('is_quarantined = true')
+                .withColumn('failed_record', sf.struct('*'))
                 .select(
                     sf.col('id'),
                     sf.col('title'),
                     sf.lit(notion_table_name).alias('table_name'),
                     sf.col('load_date'),
-                    sf.current_timestamp().alias('quarantined_at')
+                    sf.current_timestamp().alias('quarantined_at'),
+                    sf.col('failed_rules'),
+                    sf.to_json('failed_record').alias('failed_record')
                 )
         )

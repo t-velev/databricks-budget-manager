@@ -30,9 +30,6 @@ def check_expectations(notion_table_name, bronze_table_name, expectations, times
     The quarantined records will be stored in a separate quarantine table.
     """
 
-    # Join all expectations with AND operator and negate the result to create quarantine rules
-    quarantine_rules = "NOT(coalesce(({0}), false))".format(" AND ".join(expectations.values()))
-
     # Create temporary table flagging QUARANTINED records based on the defined expectations
     @dp.table(
         name=f'{notion_table_name}_check_expectations',
@@ -43,20 +40,39 @@ def check_expectations(notion_table_name, bronze_table_name, expectations, times
     def quarantined_data():
         return (
             spark.readStream.table(bronze_table_name)
-                            .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
-                            .withColumn("is_quarantined", sf.expr(quarantine_rules))
-                            .withColumn('is_deleted', sf.lit(False))
+            .withColumns({col: sf.date_trunc('second', sf.col(col)) for col in timestamp_cols})
+            .withColumn('is_deleted', sf.lit(False))
+            # Create a column with a list of the expectations names that failed the test
+            .withColumn(
+                'failed_rules',
+                # Returns a column with array values, excluding the NULL values from the input column
+                sf.array_compact(
+                    # Returns a column with array values
+                    sf.array(
+                        [   # Build a list with the rules names that fail the test and pass it as a parameter to .array()
+                            sf.when(~sf.coalesce(sf.expr(sql_expr), sf.lit(False)), sf.lit(rule_name))  # the ~ negates the expr result (False <-> True)
+                              .otherwise(sf.lit(None))
+                            for rule_name, sql_expr in expectations.items()
+                        ]
+                    )
+                )
+            )
+            .withColumn("is_quarantined", sf.size(sf.col('failed_rules')) > 0)
         )
 
 
 def append_alive_and_deleted_records(silver_table_name, silver_table_schema, notion_table_name, notion_deleted_table_name, spark):
+    """
+    Create the Silver streaming table and append both healthy records (dropping expectation helper columns)
+    and delete events for the given Notion table.
+    """
 
     dp.create_streaming_table(name=silver_table_name, schema=silver_table_schema)
 
     # Append HEALTHY and ALIVE records
     @dp.append_flow(name=f'append_healthy_alive_{notion_table_name}', target=silver_table_name)
     def append_healthy():
-        return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = false').drop('is_quarantined')
+        return spark.readStream.table(f'{notion_table_name}_check_expectations').filter('is_quarantined = false').drop('failed_rules', 'is_quarantined')
 
     # Append DELETED records
     @dp.append_flow(name=f'append_deleted_{notion_table_name}', target=silver_table_name)
