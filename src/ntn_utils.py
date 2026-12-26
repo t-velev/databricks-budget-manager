@@ -336,8 +336,31 @@ def get_ntn_deleted_and_revived_ids(spark, catalog: str, notion_table_name: str,
 
 
 def extract_revived_from_notion(revived_records_df: pd.DataFrame) -> list:
-    """
-    DOCSTRING
+    """Extracts full Notion page payloads for previously archived/revived records.
+
+    Iterates over page IDs in revived_records_df['id'] and fetches each page
+    via the Notion REST API.
+
+    Retries transient failures (HTTP 429/504 and requests.RequestException) up
+    to three times with a 20-second backoff, and pauses 0.5 seconds between
+    successful requests to stay within rate limits.
+
+    Args:
+        revived_records_df: DataFrame containing an id column of Notion page
+                            identifiers to fetch.
+
+    Returns:
+        list[dict]: Parsed JSON page objects returned by Notion, in iteration
+                    order.
+
+    Raises:
+        KeyError: If revived_records_df does not contain an id column.
+        requests.exceptions.HTTPError: If Notion returns a non-retryable HTTP
+                                       error or retries are exhausted on 429/504.
+        requests.exceptions.RequestException: If a network error persists after
+                                              all retry attempts.
+        RuntimeError: If Databricks secrets retrieval fails (for example,
+                      missing scope or key in dbutils.secrets).
     """
 
     api_key = dbutils.secrets.get(scope="my_secrets", key="notion_api_key")
@@ -349,9 +372,6 @@ def extract_revived_from_notion(revived_records_df: pd.DataFrame) -> list:
         }
 
     all_data = []
-
-    # TASK: Add try except block for the whole for loop, so it fails as a transaction
-    #       when even one record fails to be extracted.
 
     for page_id in revived_records_df['id']:
 
