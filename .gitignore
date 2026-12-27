@@ -13,3 +13,11 @@ databricks.yml
 dist/
 build/
 *.egg-info/
+
+# Python coverage artifacts
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.cover
+*,cover
