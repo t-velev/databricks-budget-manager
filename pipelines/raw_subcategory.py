@@ -1,4 +1,3 @@
-import pendulum
 from src.ntn_utils import run_full_extraction_pipeline
 from src.cli_parser import get_pipeline_args
 
@@ -24,8 +23,6 @@ id_cols_filter = ['Име']
 
 catalog = args.catalog_name
 bronze_table_name = f'{catalog}.bronze.{notion_table_name}'
-silver_table_name = f'{catalog}.silver.{notion_table_name}'
-gold_table_name = f'{catalog}.gold.dim_{notion_table_name}'
 
 job_start_time = args.job_start_time
 
