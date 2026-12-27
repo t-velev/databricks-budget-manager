@@ -64,7 +64,7 @@ def check_expectations(notion_table_name, bronze_table_name, expectations, times
 def append_alive_and_deleted_records(silver_table_name, silver_table_schema, notion_table_name, notion_deleted_table_name, spark):
     """
     Create the Silver streaming table and append both healthy records (dropping expectation helper columns)
-    and delete events for the given Notion table.
+    and delete events for records that previously passed data-quality expectations.
     """
 
     dp.create_streaming_table(name=silver_table_name, schema=silver_table_schema)
@@ -77,15 +77,39 @@ def append_alive_and_deleted_records(silver_table_name, silver_table_schema, not
     # Append DELETED records
     @dp.append_flow(name=f'append_deleted_{notion_table_name}', target=silver_table_name)
     def append_deleted_records():
-        return (spark.readStream.table(notion_deleted_table_name)
-                                .filter(f"table_name = '{notion_table_name}'")
-                                .select(
-                                        sf.col('id'),
-                                        sf.col('load_date').alias('last_edited_time'),
-                                        sf.lit(True).cast('boolean').alias('is_deleted'),
-                                        sf.col('load_date')
-                                        )
-                )
+
+        # Only forward deletes for records that previously passed expectations, so records
+        # quarantined on initial load don't create null tombstone rows in Silver/Gold.
+        # Reads upstream check_expectations (instead of Gold) to avoid a circular DAG dependency.
+        # The load_date check prevents stale deletes from closing records revived later (e.g. on full refresh).
+        healthy_records = (
+            dp.read(f'{notion_table_name}_check_expectations')
+            .filter('is_quarantined = false')
+            .alias('healthy_records')
+        )
+
+        deleted_records = (
+            spark.readStream.table(notion_deleted_table_name)
+            .filter(f"table_name = '{notion_table_name}'")
+            .alias('deleted_records')
+        )
+
+        deleted_df = deleted_records.join(
+            healthy_records,
+            how='left_semi',
+            on=(
+                (sf.col('deleted_records.id')        == sf.col('healthy_records.id')) &
+                (sf.col('deleted_records.load_date') >= sf.col('healthy_records.load_date'))
+            ),
+        )
+
+        return deleted_df.select(
+            sf.col('id'),
+            sf.date_trunc('second', sf.col('load_date')).alias('last_edited_time'),
+            sf.lit(True).cast('boolean').alias('is_deleted'),
+            sf.date_trunc('second', sf.col('load_date')).alias('load_date')
+        )
+
 
 def with_effective_dates(catalog, dim_name):
     """Static read of a gold SCD2 dim; the first version of each id is valid from the beginning of time."""
