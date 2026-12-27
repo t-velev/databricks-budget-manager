@@ -7,3 +7,6 @@ ipykernel
 nbstripout  # Cleans notebooks metadata and output, so git doesn't detect them as changes.
 jupytext
 build
+pytest
+pytest-mock
+pytest-cov

@@ -6,7 +6,6 @@ skip-string-normalization = true
 notebook_metadata_filter = "-kernelspec,-jupytext.text_representation.jupytext_version"
 cell_metadata_filter = "-all"
 
-
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
@@ -20,3 +19,7 @@ requires-python = ">=3.12"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
