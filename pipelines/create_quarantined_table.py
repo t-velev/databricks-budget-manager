@@ -49,6 +49,6 @@ for notion_table_name in notion_tables:
                     sf.col('load_date'),
                     sf.current_timestamp().alias('quarantined_at'),
                     sf.col('failed_rules'),
-                    sf.to_json('failed_record').alias('failed_record')
+                    sf.to_json(sf.col('failed_record'), {'ignoreNullFields': 'false', 'pretty': 'true'}).alias('failed_record')
                 )
         )
