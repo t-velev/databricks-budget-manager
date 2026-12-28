@@ -246,8 +246,8 @@ def test_get_data_filters(notion, db_id, last_load_date, filters):
 # Each value is one temporary failure that must be retried
 @pytest.mark.parametrize(
     'failure',
-    [reply(status=429), reply(status=504), requests.exceptions.ConnectionError('offline')],
-    ids=['rate_limit', 'gateway_timeout', 'network_error'],
+    [reply(status=429), reply(status=502), reply(status=503), reply(status=504), requests.exceptions.ConnectionError('offline')],
+    ids=['rate_limit', 'bad_gateway', 'service_unavailable', 'gateway_timeout', 'network_error'],
 )
 def test_get_data_retries_temporary_failures(notion, failure):
     """After a temporary failure the request is repeated, 20 seconds later."""
@@ -264,10 +264,12 @@ def test_get_data_retries_temporary_failures(notion, failure):
     'failure, error',
     [
         (reply(status=429), requests.exceptions.HTTPError),
+        (reply(status=502), requests.exceptions.HTTPError),
+        (reply(status=503), requests.exceptions.HTTPError),
         (reply(status=504), requests.exceptions.HTTPError),
         (requests.exceptions.ConnectionError('offline'), requests.exceptions.ConnectionError),
     ],
-    ids=['rate_limit', 'gateway_timeout', 'network_error'],
+    ids=['rate_limit', 'bad_gateway', 'service_unavailable', 'gateway_timeout', 'network_error'],
 )
 def test_get_data_gives_up_after_three_attempts(notion, failure, error):
     """The third failure in a row is raised, so the job fails instead of loading partial data."""
@@ -529,8 +531,8 @@ def test_extract_revived_without_ids(notion):
 # Same temporary failures as in get_data
 @pytest.mark.parametrize(
     'failure',
-    [reply(status=429), reply(status=504), requests.exceptions.ConnectionError('offline')],
-    ids=['rate_limit', 'gateway_timeout', 'network_error'],
+    [reply(status=429), reply(status=502), reply(status=503), reply(status=504), requests.exceptions.ConnectionError('offline')],
+    ids=['rate_limit', 'bad_gateway', 'service_unavailable', 'gateway_timeout', 'network_error'],
 )
 def test_extract_revived_retries_temporary_failures(notion, failure):
     """A temporary failure is retried after 20 seconds."""
