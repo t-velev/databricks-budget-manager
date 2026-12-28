@@ -391,8 +391,9 @@ def extract_revived_from_notion(revived_records_df: pd.DataFrame) -> list:
             # Catch API HTTP errors (rate_limited, bad_gateway, unauthorized)
             except requests.exceptions.HTTPError as e:
 
-                # Check for 429 (Rate Limit) or 504 (Timeout) error
-                if response.status_code in [429, 504]:
+                # Check for 429 (Rate Limit), 502 (Bad Gateway), 503 (Service Unavailable) or 504 (Timeout) error
+                # Usually transient issues that worth retrying
+                if response.status_code in [429, 502, 503, 504]:
                     if attempt < max_retries - 1:
                         print(f'Notion is busy (Status {response.status_code}). Waiting 20 seconds...')
                         time.sleep(20)
