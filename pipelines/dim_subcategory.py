@@ -60,12 +60,13 @@ expectations = {
     'id_not_null': 'id IS NOT NULL',
     'title_not_null': 'title IS NOT NULL',
     'type_not_null': 'type IS NOT NULL',
+    'type_is_valid': "type IN ('Приход', 'Разход')",
+    'account_not_null': 'account_id IS NOT NULL',
+    'category_not_null': 'category_id IS NOT NULL',
     'is_archived_not_null': 'is_archived IS NOT NULL',
     'created_time_not_null': 'created_time IS NOT NULL',
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
     'load_date_not_null': 'load_date IS NOT NULL',
-    'is_archived_is_boolean': 'is_archived IN (true, false)',
-    'type_is_valid': "type IN ('Приход', 'Разход')"
 }
 
 check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)

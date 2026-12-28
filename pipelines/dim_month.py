@@ -47,10 +47,10 @@ timestamp_cols = ['created_time', 'last_edited_time', 'load_date']
 expectations = {
     'id_not_null': 'id IS NOT NULL',
     'title_not_null': 'title IS NOT NULL',
+    'title_is_valid': "title IN ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')",
     'created_time_not_null': 'created_time IS NOT NULL',
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
     'load_date_not_null': 'load_date IS NOT NULL',
-    'title_is_valid': "title IN ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December')"
 }
 
 check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)

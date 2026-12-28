@@ -75,7 +75,6 @@ expectations = {
     'created_time_not_null': 'created_time IS NOT NULL',
     'last_edited_time_not_null': 'last_edited_time IS NOT NULL',
     'load_date_not_null': 'load_date IS NOT NULL',
-    'is_template_is_boolean': 'is_template IN (true, false)'
 }
 
 check_expectations(notion_table_name, bronze_table_name, expectations, timestamp_cols, spark)
