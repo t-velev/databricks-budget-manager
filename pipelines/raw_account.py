@@ -40,6 +40,7 @@ def map_all_data(item, load_date):
 
     Args:
         item (dict): A single record (row) payload returned by the Notion API.
+        load_date (str): The timestamp when the job started, used for run_id generation.
 
     Returns:
         dict: A flattened dictionary perfectly mapped to the target raw database schema.
@@ -66,9 +67,10 @@ def map_filtered_data(item, load_date):
 
     Args:
         item (dict): A single record (row) payload returned by the Notion API.
+        load_date (str): The timestamp when the job started, used for run_id generation.
 
     Returns:
-        dict: A flattened dictionary mapped for the notion_ids_audit table.
+        dict: A flattened dictionary mapped for the notion_audit_ids table.
     """
 
     filtered_data_mapping = {

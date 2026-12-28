@@ -158,16 +158,16 @@ def get_data(db_id: str, subcategory_db_id: str, transaction_db_id: str, last_lo
     return all_data
 
 
-def get_last_load_date(bronze_table_name, spark) -> datetime:
+def get_last_load_date(bronze_table_name, spark) -> tuple[datetime | None, PySparkException | None]:
     """
-    Extract the maximum value of column LOAD_DATE from budget_manager_dwh database.
+    Extract the maximum value of column LOAD_DATE from the bronze table.
 
     Args:
         bronze_table_name (str): The name of the target schema and table for the data load.
         spark: The Spark session object.
 
     Returns:
-        datetime: The date and the time when the last data load was done.
+        tuple[datetime | None, PySparkException | None]
     """
 
     # Initialize query_error to avoid NameErrors
@@ -449,8 +449,9 @@ def run_full_extraction_pipeline(
     Orchestrates the end-to-end extraction and load process for a single Notion database.
 
     This function acts as the central 'Hub', executing the extraction, mapping, S3 Data Lake load,
-    PostgreSQL raw insertion, and the hard-delete audit synchronization. It relies on injected
-    mapping functions and filters to remain completely agnostic to the specific table being processed.
+    Databricks bronze layer raw insertion, and the hard-delete audit synchronization.
+    It relies on injected mapping functions and filters to remain completely agnostic to the specific
+    table being processed.
 
     Args:
         spark: The Spark session object.
@@ -467,7 +468,7 @@ def run_full_extraction_pipeline(
         id_cols_filter (list): A list of column names to filter IDs for hard-delete audit.
 
     Returns:
-        dict: A payload containing the HTTP status code, run_id, and a success message.
+        None.
     """
 
     ### ===============================================
