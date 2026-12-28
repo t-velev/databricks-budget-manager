@@ -13,7 +13,6 @@ def get_pipeline_args():
 
     # Define the exact keys that will be passed to the script as command-line arguments
     parser.add_argument('--catalog_name', help='Catalog Name')
-    parser.add_argument('--s3_bucket_name', help='S3 Bucket Name')
     parser.add_argument('--notion_db_id_account', help='Notion DB ID Account')
     parser.add_argument('--notion_db_id_year', help='Notion DB ID Year')
     parser.add_argument('--notion_db_id_month', help='Notion DB ID Month')

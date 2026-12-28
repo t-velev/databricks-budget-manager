@@ -7,7 +7,6 @@ import src.cli_parser as cli_parser
 # Every parameter name the parser must accept. The job definition depends on these exact names.
 ARG_NAMES = [
     'catalog_name',
-    's3_bucket_name',
     'notion_db_id_account',
     'notion_db_id_year',
     'notion_db_id_month',
