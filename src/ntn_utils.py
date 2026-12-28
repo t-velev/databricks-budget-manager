@@ -535,7 +535,6 @@ def run_full_extraction_pipeline(
 
         deleted_records_df, revived_records_df = get_ntn_deleted_and_revived_ids(spark, catalog, notion_table_name, filtered_df)
 
-      # deleted_records_df = get_ntn_deleted_and_revived(spark, catalog, notion_table_name, filtered_df)
         if not deleted_records_df.empty:
             # Add new columns directly in-place
             deleted_records_df['table_name'] = notion_table_name
@@ -554,7 +553,6 @@ def run_full_extraction_pipeline(
                     f"({n_ghosts} vs {n_live} live IDs). Possible incomplete audit."
                 )
 
-      # revived_records_ids = get_ntn_revived_ids(spark, catalog, notion_table_name, filtered_df)
         if not revived_records_df.empty:
             revived_records_list = extract_revived_from_notion(revived_records_df)
             print(f'Extracted {len(revived_records_list)} revived rows from Notion.')
@@ -565,7 +563,9 @@ def run_full_extraction_pipeline(
 
             revived_records_df = pd.DataFrame(revived_data_list)
 
-        new_and_revived_df = pd.concat([new_data_df, revived_records_df], ignore_index=True)
+        # Deduplicate: When a deleted Notion page is revived and edited
+        # before the pipeline extract, it shows up both as new and revived.
+        new_and_revived_df = pd.concat([new_data_df, revived_records_df], ignore_index=True).drop_duplicates(keep='last')
         new_data_df = new_and_revived_df  # For clarity
 
 
