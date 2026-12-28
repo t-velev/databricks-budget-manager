@@ -22,6 +22,8 @@ def s3_to_bronze():
             .format("cloudFiles")
             .option("cloudFiles.format", "csv")
             .option("header", "true")
+            .option("multiLine", "true")
+            .option("escape", '"')
             .schema(bronze_audit_schema)
             .load(s3_raw_file_path)
     )
