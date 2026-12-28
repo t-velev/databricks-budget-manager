@@ -72,10 +72,10 @@ def get_data(db_id: str, subcategory_db_id: str, transaction_db_id: str, last_lo
         # Add incremental filter if it exists
         if last_load_date:
 
-            last_load_date_tz = last_load_date.isoformat()  # Convert to string so it can be used in the json payload
+            last_load_date_tz = last_load_date.isoformat(sep='T', timespec='minutes')  # Convert to string so it can be used in the json payload
 
             filter_list.append({'timestamp': 'last_edited_time',
-                                'last_edited_time': {'after': last_load_date_tz}
+                                'last_edited_time': {'on_or_after': last_load_date_tz}
                                })
 
         # Extract transactions not used as template or with status 'Предстои'.
@@ -114,8 +114,9 @@ def get_data(db_id: str, subcategory_db_id: str, transaction_db_id: str, last_lo
             # Catch API HTTP errors (rate_limited, bad_gateway, unauthorized)
             except requests.exceptions.HTTPError as e:
 
-                # Check for 429 (Rate Limit) or 504 (Timeout) error
-                if response.status_code in [429, 504]:
+                # Check for 429 (Rate Limit), 502 (Bad Gateway), 503 (Service Unavailable) or 504 (Timeout) error
+                # Usually transient issues that worth retrying
+                if response.status_code in [429, 502, 503, 504]:
                     if attempt < max_retries - 1:
                         print(f'Notion is busy (Status {response.status_code}). Waiting 20 seconds...')
                         time.sleep(20)
@@ -183,7 +184,7 @@ def get_last_load_date(bronze_table_name, spark) -> datetime:
 
     except PySparkException as e:
         query_error = e
-        if e.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
+        if e.getCondition() == "TABLE_OR_VIEW_NOT_FOUND":
             print(f"Warning: Table {bronze_table_name} does not exist yet. Setting last_load_date to None for INITIAL load.")
             last_load_date = None
         else:
@@ -489,7 +490,7 @@ def run_full_extraction_pipeline(
     # last_load_date = pendulum.datetime(1990, 1, 1, tz='UTC')
 
     if not last_load_date:
-        if query_error and query_error.getErrorClass() == "TABLE_OR_VIEW_NOT_FOUND":
+        if query_error and query_error.getCondition() == "TABLE_OR_VIEW_NOT_FOUND":
             print(f'Table {bronze_table_name} does not exist. Setting is_initial_load = True for INITIAL load.')
         else:
             print(f'Table {bronze_table_name} is empty. Setting is_initial_load = True for INITIAL load.')
