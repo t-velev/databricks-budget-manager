@@ -33,7 +33,7 @@ Do not flag these as bugs or suggest replacing them unless the user asks:
 - **Nullable `budget_amount`:** `fact_budget` allows nulls because some categories/subcategories have no budget in some months.
 - **Archive-only outputs:** `revived/` CSVs and `bronze.notion_audit_ids` are kept on purpose for manual inspection and are not consumed downstream.
 - **Static dim lookups in streaming Gold facts:** Keeping `dp.read()` joins instead of materialized views is intentional for now.
-- **Serial extraction task chain:** `raw_*` tasks are chained in `databricks.yml` to respect Notion's 3 req/sec rate limit with a buffer.
+- **Staged extraction task chain:** `raw_*` tasks are mostly chained in `databricks.yml` to respect Notion's 3 req/sec rate limit with a buffer, with two small parallel pairs (`account`/`category` and `year`/`month`).
 - **Windowing and `ORDER BY` in Gold views:** Kept intentionally for convenient personal ad-hoc querying.
 
 ## Where Things Live
@@ -44,6 +44,8 @@ Do not flag these as bugs or suggest replacing them unless the user asks:
 - `.gitignore` — What is ignored by git.
 - `src/` — Shared code used by the pipelines (packaged as a wheel via `pyproject.toml`).
 - `pipelines/` — Entrypoints: extraction scripts, declarative pipeline definitions, and Gold SQL view definitions.
+- `tests/` — Automated unit and Databricks Spark test suite (`pytest`).
+- `.github/workflows/ci.yaml` — GitHub Actions CI pipeline (pre-commit, secret scanning, unit tests, and PR-time bundle validation/Spark tests).
 - `notebooks/` — Ad-hoc use only; not part of the pipeline.
 
 ## Coding Conventions
@@ -56,10 +58,6 @@ Do not flag these as bugs or suggest replacing them unless the user asks:
 - Never hardcode credentials. Secrets come from Databricks secrets or local environment config.
 - Check the repository for an existing test setup before assuming one exists, and do not introduce a new testing framework without asking.
 - Develop new features in new branches.
-
-## Ignored Files
-
-- **Temporary note about `databricks.yml`:** It is git-ignored on purpose for now. The user is holding it back until they have reviewed it thoroughly for secrets or sensitive information. Do not suggest committing or un-ignoring it, do not put secrets, tokens or sensitive workspace details in it, and tell the user if you notice anything in it that looks sensitive. (Remove this note once the review is done and the file is tracked.)
 
 ## Environments
 
