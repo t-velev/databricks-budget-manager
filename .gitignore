@@ -3,9 +3,10 @@ __builtins__.pyi
 *.pyc
 .env
 .vscode/
+
+# Databricks related
 .databrickscfg
 .databricks
-databricks.yml
 *.local.yml
 *.ipynb
 
