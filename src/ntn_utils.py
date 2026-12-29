@@ -87,6 +87,8 @@ def get_data(db_id: str, subcategory_db_id: str, transaction_db_id: str, last_lo
                                         {'property': 'Template' ,
                                          'checkbox': {'does_not_equal': True}
                                         } ,
+                                        # Changing a previously loaded transaction back to Предстои implicitly makes it appear deleted.
+                                        # Changing it back makes it eligible for revival.
                                         {'property': 'Статус' ,
                                          'select'  : {'does_not_equal': 'Предстои'}
                                         }
