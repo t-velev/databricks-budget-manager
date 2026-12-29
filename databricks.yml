@@ -1,0 +1,348 @@
+# This is a Declarative Automation Bundle definition for databricks_budget_manager.
+# The Databricks extension requires databricks.yml configuration file.
+# See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
+
+bundle:
+  name: databricks_budget_manager
+
+include:
+  - "*.local.yml"
+
+artifacts:
+  budget-manager-whl:
+    type: whl
+    path: . # Points to the root of the repo where pyproject.toml is
+    build: python -m build # Build the wheel
+    # Force unique version generation on every deploy to break cache:
+    dynamic_version: true
+
+variables:
+  CATALOG_NAME:
+    description: 'The Unity Catalog to use'
+    default: 'databricks_budget_manager'
+  S3_BUCKET_PATH:
+    description: 'The AWS S3 bucket path'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_YEAR:
+    description: 'The Notion database ID for the year table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_MONTH:
+    description: 'The Notion database ID for the month table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_CATEGORY:
+    description: 'The Notion database ID for the category table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_SUBCATEGORY:
+    description: 'The Notion database ID for the subcategory table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_BUDGET:
+    description: 'The Notion database ID for the budget table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_TRANSACTION:
+    description: 'The Notion database ID for the transaction table'
+    # no default - it will take it from variable-overrides.json
+  NOTION_DB_ID_ACCOUNT:
+    description: 'The Notion database ID for the account table'
+    # no default - it will take it from variable-overrides.json
+  full_refresh:
+      description: "Whether to trigger a full refresh on the pipeline task"
+      default: false
+  warehouse_id:
+      lookup:
+        warehouse: "Serverless Starter Warehouse"
+
+targets:
+  dev:
+    mode: development
+    default: true
+    sync:
+      include:
+        - dist/*.whl
+      exclude:
+
+resources:
+  pipelines:
+    PIPELINE_BUDGET_MANAGER:
+      name: "PIPELINE_BUDGET_MANAGER"
+      schema: bronze
+      catalog: ${var.CATALOG_NAME}
+      serverless: true
+      environment:
+        dependencies:
+          - 'dist/*.whl'
+      libraries:
+        - glob:
+            include: pipelines/dim_account.py
+        - glob:
+            include: pipelines/dim_category.py
+        - glob:
+            include: pipelines/dim_subcategory.py
+        - glob:
+            include: pipelines/dim_year.py
+        - glob:
+            include: pipelines/dim_month.py
+        - glob:
+            include: pipelines/fact_budget.py
+        - glob:
+            include: pipelines/fact_transaction.py
+        - glob:
+            include: pipelines/load_audit_ids.py
+        - glob:
+            include: pipelines/load_notion_deleted.py
+        - glob:
+            include: pipelines/create_quarantined_table.py
+      configuration:
+        # Inject the variables directly into the Spark Config
+        "spark.sql.session.timeZone": "UTC"
+        "CATALOG_NAME": ${var.CATALOG_NAME}
+        "S3_BUCKET_PATH": ${var.S3_BUCKET_PATH}
+  jobs:
+    JOB_BUDGET_MANAGER:
+      name: JOB_BUDGET_MANAGER
+      tasks:
+        - task_key: extract_ntn_account
+          spark_python_task:
+            python_file: pipelines/raw_account.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_account"
+              - ${var.NOTION_DB_ID_ACCOUNT}
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          # No depends_on. Small enough to execute in parallel with extract_ntn_category.
+          environment_key: Default
+
+        - task_key: extract_ntn_category
+          spark_python_task:
+            python_file: pipelines/raw_category.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_category"
+              - ${var.NOTION_DB_ID_CATEGORY}
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          # No depends_on. Small enough to execute in parallel with extract_ntn_account.
+          environment_key: Default
+
+
+        - task_key: extract_ntn_year
+          spark_python_task:
+            python_file: pipelines/raw_year.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_year"
+              - ${var.NOTION_DB_ID_YEAR}
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          depends_on:
+          # Small enough to execute in parallel with extract_ntn_month.
+            - task_key: extract_ntn_account
+            - task_key: extract_ntn_category
+          environment_key: Default
+
+        - task_key: extract_ntn_month
+          spark_python_task:
+            python_file: pipelines/raw_month.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_month"
+              - ${var.NOTION_DB_ID_MONTH}
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          depends_on:
+          # Small enough to execute in parallel with extract_ntn_year.
+            - task_key: extract_ntn_account
+            - task_key: extract_ntn_category
+          environment_key: Default
+
+        - task_key: extract_ntn_subcategory
+          spark_python_task:
+            python_file: pipelines/raw_subcategory.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          depends_on:
+            - task_key: extract_ntn_year
+            - task_key: extract_ntn_month
+          environment_key: Default
+
+        - task_key: extract_ntn_budget
+          spark_python_task:
+            python_file: pipelines/raw_budget.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_budget"
+              - ${var.NOTION_DB_ID_BUDGET}
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          depends_on:
+            - task_key: extract_ntn_subcategory
+          environment_key: Default
+
+        - task_key: extract_ntn_transaction
+          spark_python_task:
+            python_file: pipelines/raw_transaction.py
+            # Pass parameters as a command-line argument
+            parameters:
+              - "--catalog_name"
+              - ${var.CATALOG_NAME}
+              - "--job_start_time"
+              - "{{job.start_time.iso_datetime}}"
+              - "--notion_db_id_subcategory"
+              - ${var.NOTION_DB_ID_SUBCATEGORY}
+              - "--notion_db_id_transaction"
+              - ${var.NOTION_DB_ID_TRANSACTION}
+          depends_on:
+            - task_key: extract_ntn_budget
+          environment_key: Default
+
+        - task_key: transform_and_load_pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.PIPELINE_BUDGET_MANAGER.id}
+            full_refresh: ${var.full_refresh}
+          depends_on:
+            - task_key: extract_ntn_transaction
+          max_retries: 0
+
+        - task_key: create_dim_subcategory_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/dim_subcategory_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_dim_account_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/dim_account_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_dim_category_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/dim_category_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_dim_month_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/dim_month_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_dim_year_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/dim_year_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_fact_budget_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/fact_budget_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_fact_transaction_rep
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/fact_transaction_rep.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: transform_and_load_pipeline
+
+        - task_key: create_fact_budget_obt
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/fact_budget_obt.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: create_fact_budget_rep
+
+        - task_key: create_fact_transaction_obt
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: pipelines/fact_transaction_obt.sql
+            parameters:
+              CATALOG_NAME: ${var.CATALOG_NAME}
+          depends_on:
+            - task_key: create_fact_transaction_rep
+
+      queue:
+        enabled: true
+      environments:
+        - environment_key: Default
+          spec:
+            environment_version: "6"
+            dependencies:
+              - "pendulum"
+              - "requests"
+              - 'dist/*.whl'
+      performance_target: PERFORMANCE_OPTIMIZED
+      schedule:
+        quartz_cron_expression: 28 30 16 * * ?
+        timezone_id: Europe/Sofia
+        pause_status: PAUSED
