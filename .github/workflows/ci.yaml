@@ -18,7 +18,7 @@ concurrency:                  # a newer push cancels the older run
 jobs:
   lint_and_secrets:
     name: Pre-commit and Gitleaks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the newer doesn't support python 3.12.11
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
@@ -38,7 +38,7 @@ jobs:
 
   unit_tests:
     name: Run Pytest
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the newer doesn't support python 3.12.11
     timeout-minutes: 10
 
     steps:
@@ -67,7 +67,7 @@ jobs:
   databricks:
     name: Bundle validate and Spark tests
     needs: [lint_and_secrets, unit_tests]   # only if the cheap checks pass
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # the newer doesn't support python 3.12.11
     if: github.event_name == 'pull_request'
     timeout-minutes: 20
     env:
@@ -81,7 +81,7 @@ jobs:
         with:
           python-version: "3.12.11"
           cache: pip
-      - uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f # v1.33.0
+      - uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f  # v1.33.0
       - run: pip install -r requirements.txt
       - run: pytest -m databricks -v
       - name: Validate bundle
