@@ -672,8 +672,24 @@ def test_pipeline_adds_revived_records(steps):
     assert list(files['revived/20260115103000_account_revived.csv']['id']) == ['old']
 
 
-def test_pipeline_record_that_is_new_and_revived_is_written_twice(steps):
-    """Documents current behaviour: the two lists are joined without removing duplicates."""
+def test_pipeline_adds_revived_records_without_new_rows(steps):
+    """With 0 new and 1 revived record, the revived row alone is written to raw/ and revived/."""
+    # Nothing was edited since the last load, but the flagged id is back in the id query
+    steps.get_data.side_effect = [[], [{'id': 'old'}]]
+    steps.get_ntn_deleted_and_revived_ids.return_value = (frame(), frame('old'))
+    steps.extract_revived_from_notion.return_value = [{'id': 'old'}]
+
+    run_pipeline()
+
+    files = written_files(steps)
+    raw = files['raw/account/20260115103000_account.csv']
+    assert list(raw['id']) == ['old']
+    # Joining with the empty new-data frame must not add columns or change types
+    pd.testing.assert_frame_equal(raw, files['revived/20260115103000_account_revived.csv'])
+
+
+def test_pipeline_record_that_is_new_and_revived_is_written_twice_and_deduplicated(steps):
+    """Documents current behaviour: the two lists are joined and then duplicates are removed."""
     # The same id is both edited since the last load and flagged as revived
     steps.get_ntn_deleted_and_revived_ids.return_value = (frame(), frame('new'))
     steps.extract_revived_from_notion.return_value = [{'id': 'new'}]
@@ -681,7 +697,7 @@ def test_pipeline_record_that_is_new_and_revived_is_written_twice(steps):
     run_pipeline()
 
     raw = written_files(steps)['raw/account/20260115103000_account.csv']
-    assert list(raw['id']) == ['new', 'new']
+    assert list(raw['id']) == ['new']
 
 
 def test_pipeline_without_new_rows(steps):
