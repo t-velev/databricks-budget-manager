@@ -83,5 +83,15 @@ jobs:
           cache: pip
       - uses: databricks/setup-cli@29d6ef6fff8633171b332ddf59dcf0989cb3c42f # v1.33.0
       - run: pip install -r requirements.txt
-      - run: databricks bundle validate -t dev
       - run: pytest -m databricks -v
+      - name: Validate bundle
+        run: databricks bundle validate -t dev
+        env:
+          BUNDLE_VAR_S3_BUCKET_PATH: s3://ci-dummy-bucket
+          BUNDLE_VAR_NOTION_DB_ID_YEAR: dummy
+          BUNDLE_VAR_NOTION_DB_ID_MONTH: dummy
+          BUNDLE_VAR_NOTION_DB_ID_CATEGORY: dummy
+          BUNDLE_VAR_NOTION_DB_ID_SUBCATEGORY: dummy
+          BUNDLE_VAR_NOTION_DB_ID_BUDGET: dummy
+          BUNDLE_VAR_NOTION_DB_ID_TRANSACTION: dummy
+          BUNDLE_VAR_NOTION_DB_ID_ACCOUNT: dummy
