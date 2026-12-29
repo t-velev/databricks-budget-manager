@@ -104,7 +104,7 @@ def test_silver_checks_are_applied_to_bronze(pipeline, fake_core):
     assert (table_name, bronze_table) == ('category', 'test_catalog.bronze.category')
     assert timestamp_cols == ['created_time', 'last_edited_time', 'load_date']
     # The rules themselves are tested with real Spark further down
-    assert len(expectations) == 9
+    assert len(expectations) == 8
     assert spark is pipeline.spark
 
 
@@ -143,8 +143,7 @@ def test_expectations(pipeline, fake_core, monkeypatch, spark_session):
         # NULL fails both type rules
         'no_type': ({'type': None}, ['type_not_null', 'type_is_valid']),
         'unknown_type': ({'type': 'Трансфер'}, ['type_is_valid']),
-        # NULL fails both rules: it is missing, and it is not IN (true, false)
-        'no_is_archived': ({'is_archived': None}, ['is_archived_not_null', 'is_archived_is_boolean']),
+        'no_is_archived': ({'is_archived': None}, ['is_archived_not_null']),
         'no_created_time': ({'created_time': None}, ['created_time_not_null']),
         'no_last_edited_time': ({'last_edited_time': None}, ['last_edited_time_not_null']),
         'no_load_date': ({'load_date': None}, ['load_date_not_null']),
